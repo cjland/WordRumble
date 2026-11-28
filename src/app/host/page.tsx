@@ -5,34 +5,61 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Logo } from "@/components/ui";
 import { api, ApiClientError } from "@/lib/client/api";
+import type { Scoring } from "@/lib/rules";
 
 type GameRow = { code: string; title: string; phase: string; createdAt: string; players: number };
 
 export default function HostPage() {
   const [host, setHost] = useState<boolean | null>(null);
+  const [tab, setTab] = useState<"races" | "history">("races");
   useEffect(() => {
     api<{ host: boolean }>("/api/host/me").then((r) => setHost(r.host)).catch(() => setHost(false));
   }, []);
   return (
-    <main className="stage mx-auto flex min-h-dvh max-w-2xl flex-col gap-6 px-5 py-8">
-      <div className="flex items-center justify-between">
+    <main className="stage mx-auto flex min-h-dvh max-w-3xl flex-col gap-5 px-4 py-5">
+      <nav className="flex flex-wrap items-center justify-between gap-3">
         <Link href="/">
-          <Logo className="text-3xl" />
+          <Logo height={52} />
         </Link>
         {host && (
-          <button
-            className="text-muted text-sm underline"
-            onClick={async () => {
-              await api("/api/host/logout", { method: "POST" });
-              setHost(false);
-            }}
-          >
-            Sign out
-          </button>
+          <div className="flex items-center gap-1 text-base">
+            <TabButton active={tab === "races"} onClick={() => setTab("races")} icon="🏆" label="Races" />
+            <TabButton active={tab === "history"} onClick={() => setTab("history")} icon="🕘" label="History" />
+            <button
+              className="text-muted flex items-center gap-1.5 rounded-lg px-3 py-2 hover:text-white"
+              onClick={async () => {
+                await api("/api/host/logout", { method: "POST" });
+                setHost(false);
+              }}
+            >
+              <span aria-hidden>👤</span> Sign out
+            </button>
+          </div>
         )}
-      </div>
-      {host === null ? <p className="text-muted">Loading…</p> : host ? <Dashboard /> : <Login onDone={() => setHost(true)} />}
+      </nav>
+      {host === null ? (
+        <p className="text-muted">Loading…</p>
+      ) : !host ? (
+        <Login onDone={() => setHost(true)} />
+      ) : tab === "races" ? (
+        <CreateRace />
+      ) : (
+        <History />
+      )}
     </main>
+  );
+}
+
+function TabButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: string; label: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+      className={`flex items-center gap-1.5 border-b-[3px] px-3 py-2 font-semibold ${active ? "border-accent text-white" : "text-muted border-transparent hover:text-white"}`}
+    >
+      <span aria-hidden>{icon}</span> {label}
+    </button>
   );
 }
 
@@ -90,20 +117,57 @@ function Login({ onDone }: { onDone: () => void }) {
   );
 }
 
-function Dashboard() {
+/** A big choice tile with an icon, used for the setup options. */
+function Choice({
+  checked,
+  onSelect,
+  icon,
+  title,
+  sub,
+  name,
+}: {
+  checked: boolean;
+  onSelect: () => void;
+  icon: string;
+  title: string;
+  sub?: string;
+  name: string;
+}) {
+  return (
+    <label
+      className={`flex cursor-pointer items-center gap-3 rounded-2xl border-2 px-4 py-3 transition ${
+        checked ? "border-sky-400 bg-sky-400/10 shadow-[0_0_18px_rgba(56,189,248,0.25)]" : "border-white/15 bg-white/[0.03] hover:border-white/30"
+      }`}
+    >
+      <input type="radio" name={name} checked={checked} onChange={onSelect} className="sr-only" />
+      <span className="text-3xl" aria-hidden>
+        {icon}
+      </span>
+      <span className="flex-1">
+        <span className="block font-semibold">{title}</span>
+        {sub && <span className="text-muted block text-sm">{sub}</span>}
+      </span>
+      <span
+        className={`flex h-6 w-6 items-center justify-center rounded-full border-2 text-sm font-black ${checked ? "border-sky-400 bg-sky-400 text-[#0b1028]" : "border-white/40"}`}
+        aria-hidden
+      >
+        {checked ? "✓" : ""}
+      </span>
+    </label>
+  );
+}
+
+function CreateRace() {
   const router = useRouter();
   const [title, setTitle] = useState("Word Rumble");
   const [penalty, setPenalty] = useState(60);
   const [custom, setCustom] = useState(false);
   const [words, setWords] = useState(["", "", "", "", ""]);
+  const [scoring, setScoring] = useState<Scoring>("time");
+  const [secondsPerTry, setSecondsPerTry] = useState(10);
+  const [phonesOnly, setPhonesOnly] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [games, setGames] = useState<GameRow[]>([]);
-
-  const load = useCallback(() => {
-    api<{ games: GameRow[] }>("/api/games").then((r) => setGames(r.games)).catch(() => {});
-  }, []);
-  useEffect(load, [load]);
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -112,25 +176,35 @@ function Dashboard() {
     try {
       const r = await api<{ code: string }>("/api/games", {
         method: "POST",
-        body: { title, penaltySeconds: penalty, words: custom ? words : null },
+        body: { title, penaltySeconds: penalty, words: custom ? words : null, scoring, secondsPerTry },
       });
-      router.push(`/host/${r.code}`);
+      // Just phones: the host plays on this phone and runs the game from it.
+      router.push(phonesOnly && !custom ? `/join/${r.code}` : `/host/${r.code}`);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Couldn't create the game.");
+      setError(err instanceof ApiClientError ? err.message : "Couldn't create the race.");
       setBusy(false);
     }
   };
 
   return (
-    <>
-      <form className="panel flex flex-col gap-5 p-6" onSubmit={create}>
-        <h1 className="font-display text-3xl font-bold">New race</h1>
-        <label className="flex flex-col gap-2">
-          <span>Title (shown on the TV)</span>
+    <form className="panel relative flex flex-col gap-5 overflow-hidden rounded-3xl p-5 sm:p-7" onSubmit={create}>
+      <div className="pointer-events-none absolute -top-2 right-3 text-7xl opacity-90 drop-shadow-[0_0_20px_rgba(244,193,79,0.45)]" aria-hidden>
+        🏁
+      </div>
+      <div>
+        <h1 className="font-display text-4xl font-bold">Create a New Race</h1>
+        <p className="text-muted">Set up a Word Rumble challenge for your family and friends.</p>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-[1.4fr_1fr]">
+        <label className="flex flex-col gap-1.5">
+          <span className="font-semibold">Race title</span>
           <input className="input" value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} />
         </label>
-        <label className="flex flex-col gap-2">
-          <span>Penalty for a missed hurdle</span>
+        <label className="flex flex-col gap-1.5">
+          <span className="font-semibold" title="Added to your time when you run out of tries on a hurdle">
+            Missed hurdle penalty ⓘ
+          </span>
           <select className="input" value={penalty} onChange={(e) => setPenalty(Number(e.target.value))}>
             {[0, 30, 60, 90, 120, 180].map((s) => (
               <option key={s} value={s} className="bg-[#18214a]">
@@ -139,73 +213,119 @@ function Dashboard() {
             ))}
           </select>
         </label>
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-2">Words</legend>
-          <label className="flex items-center gap-2">
-            <input type="radio" checked={!custom} onChange={() => setCustom(false)} /> Pick 5 random words for me
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="radio" checked={custom} onChange={() => setCustom(true)} /> I&apos;ll type the 5 words (then don&apos;t play!)
-          </label>
-          {custom && (
-            <div className="mt-2 grid grid-cols-5 gap-2">
-              {words.map((w, i) => (
-                <input
-                  key={i}
-                  aria-label={`Word ${i + 1}`}
-                  className="input px-1 text-center font-mono tracking-widest uppercase"
-                  maxLength={5}
-                  value={w}
-                  onChange={(e) => setWords((ws) => ws.map((x, j) => (j === i ? e.target.value.replace(/[^a-z]/gi, "") : x)))}
-                />
-              ))}
-            </div>
-          )}
-        </fieldset>
-        {error && <p className="text-bad">{error}</p>}
-        <button className="btn btn-primary text-xl" disabled={busy}>
-          Create race
-        </button>
-      </form>
+      </div>
 
-      {games.length > 0 && (
-        <section className="panel p-5">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-display text-xl">Recent races</h2>
-            <button
-              className="text-muted text-sm underline"
-              onClick={async () => {
-                await api("/api/host/cleanup", { method: "POST" });
-                load();
-              }}
-            >
-              Delete expired data
-            </button>
-          </div>
-          <ul className="flex flex-col gap-2">
-            {games.map((g) => (
-              <li key={g.code} className="flex items-center gap-3 rounded-lg bg-white/5 px-3 py-2">
-                <Link href={`/host/${g.code}`} className="flex-1">
-                  <span className="font-mono font-bold">{g.code}</span> · {g.title}
-                  <span className="text-muted ml-2 text-sm">
-                    {g.phase.toLowerCase()} · {g.players} players · {new Date(g.createdAt).toLocaleString()}
-                  </span>
-                </Link>
-                <button
-                  className="text-bad text-sm underline"
-                  onClick={async () => {
-                    if (!confirm(`Delete race ${g.code}? This can't be undone.`)) return;
-                    await api(`/api/games/${g.code}`, { method: "DELETE" });
-                    load();
-                  }}
-                >
-                  Delete
-                </button>
-              </li>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1.5 font-semibold">How are you playing?</legend>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Choice name="mode" checked={phonesOnly} onSelect={() => setPhonesOnly(true)} icon="📱" title="Just phones" sub="I'm playing on this phone too" />
+          <Choice name="mode" checked={!phonesOnly} onSelect={() => setPhonesOnly(false)} icon="📺" title="With a TV" sub="This screen runs the game" />
+        </div>
+      </fieldset>
+
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1.5 font-semibold">Winner is decided by</legend>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Choice name="scoring" checked={scoring === "time"} onSelect={() => setScoring("time")} icon="⏱" title="Fastest time" sub="Fewer tries breaks a tie" />
+          <Choice name="scoring" checked={scoring === "tries"} onSelect={() => setScoring("tries")} icon="🎯" title="Fewest tries" sub="Time breaks a tie" />
+          <Choice name="scoring" checked={scoring === "triesTime"} onSelect={() => setScoring("triesTime")} icon="⚖️" title="Tries + time" sub={`Each try adds ${secondsPerTry}s`} />
+        </div>
+        {scoring === "triesTime" && (
+          <label className="mt-1 flex items-center gap-3">
+            <span>Each try adds</span>
+            <select className="input w-auto" value={secondsPerTry} onChange={(e) => setSecondsPerTry(Number(e.target.value))}>
+              {[5, 10, 15, 20, 30, 45, 60].map((s) => (
+                <option key={s} value={s} className="bg-[#18214a]">
+                  {s} seconds
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </fieldset>
+
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1.5 font-semibold">Word list</legend>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Choice name="words" checked={!custom} onSelect={() => setCustom(false)} icon="🎲" title="Pick 5 random words for me" />
+          <Choice name="words" checked={custom} onSelect={() => setCustom(true)} icon="✏️" title="I'll type the 5 words" sub="(then don't play)" />
+        </div>
+        {custom && (
+          <div className="mt-2 grid grid-cols-5 gap-2">
+            {words.map((w, i) => (
+              <input
+                key={i}
+                aria-label={`Word ${i + 1}`}
+                className="input px-1 text-center font-mono tracking-widest uppercase"
+                maxLength={5}
+                value={w}
+                onChange={(e) => setWords((ws) => ws.map((x, j) => (j === i ? e.target.value.replace(/[^a-z]/gi, "") : x)))}
+              />
             ))}
-          </ul>
-        </section>
+          </div>
+        )}
+      </fieldset>
+
+      {error && <p className="text-bad">{error}</p>}
+      <button className="btn btn-primary py-4 text-2xl" disabled={busy}>
+        🏁 Create race
+      </button>
+    </form>
+  );
+}
+
+function History() {
+  const [games, setGames] = useState<GameRow[] | null>(null);
+  const load = useCallback(() => {
+    api<{ games: GameRow[] }>("/api/games").then((r) => setGames(r.games)).catch(() => setGames([]));
+  }, []);
+  useEffect(load, [load]);
+  return (
+    <section className="panel rounded-3xl p-5">
+      <div className="mb-3 flex items-center justify-between">
+        <h1 className="font-display text-3xl font-bold">Race history</h1>
+        <button
+          className="text-muted text-sm underline"
+          onClick={async () => {
+            await api("/api/host/cleanup", { method: "POST" });
+            load();
+          }}
+        >
+          Delete expired data
+        </button>
+      </div>
+      {games === null ? (
+        <p className="text-muted">Loading…</p>
+      ) : games.length === 0 ? (
+        <p className="text-muted">No races yet.</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {games.map((g) => (
+            <li key={g.code} className="flex items-center gap-3 rounded-xl bg-white/5 px-3 py-2.5">
+              <span className="text-xl" aria-hidden>
+                {g.phase === "FINISHED" ? "🏆" : g.phase === "RACING" ? "🏃" : "⏳"}
+              </span>
+              <Link href={`/host/${g.code}`} className="min-w-0 flex-1">
+                <span className="font-mono font-bold">{g.code}</span> · <span className="font-semibold">{g.title}</span>
+                <span className="text-muted block text-sm">
+                  {g.phase === "FINISHED" ? "finished" : g.phase === "RACING" ? "racing now" : "in the lobby"} · {g.players}{" "}
+                  {g.players === 1 ? "player" : "players"} · {new Date(g.createdAt).toLocaleString()}
+                </span>
+              </Link>
+              <button
+                className="text-bad text-sm underline"
+                onClick={async () => {
+                  if (!confirm(`Delete race ${g.code}? This can't be undone.`)) return;
+                  await api(`/api/games/${g.code}`, { method: "DELETE" });
+                  load();
+                }}
+              >
+                Delete
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
-    </>
+    </section>
   );
 }

@@ -32,7 +32,7 @@ export default function WatchBots() {
     <main className="stage flex min-h-dvh flex-col gap-4 px-4 py-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link href={`/host/${state.code}`}>
-          <Logo className="text-2xl" />
+          <Logo height={50} />
         </Link>
         <h1 className="font-display text-2xl">👀 Watching the demo players</h1>
         <Link href={`/host/${state.code}`} className="btn btn-ghost text-base">

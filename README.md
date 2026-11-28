@@ -10,28 +10,27 @@ No accounts, emails or app installs. Same stack as Family Face-Off.
 
 ## How a race works
 
+Most of the time it's **just phones**: the host plays on their own phone and runs the game from it. With a bigger group you can add a **TV**.
+
 | Screen | URL | Who |
 |---|---|---|
 | Landing | `/` | Anyone: type a code |
-| Host dashboard | `/host` | You: sign in, create races, delete old ones |
-| Host console | `/host/ABC123` | You: QR, players, Start, End, rematch |
+| Host dashboard | `/host` | Sign in, create races (Races tab), past races (History tab) |
+| Host console | `/host/ABC123` | TV games: QR, players, Start, Pause, Start now, End |
 | TV display | `/display/ABC123?key=…` | The TV (open it from the host console) |
-| Join | `/join/ABC123` | Players (the QR code goes here) |
-| Play | `/play/ABC123` | Players' phones |
+| Watch demo players | `/host/ABC123/bots` | See each demo bot's phone, live |
+| Join / Play | `/join/ABC123`, `/play/ABC123` | Players' phones (the QR code goes here) |
 
-1. On `/host`, create a race. Pick the penalty for a missed hurdle (default +60 s) and let it choose 5 random words, or type your own (then sit that race out).
-2. Click **Open TV display** and put that tab on the TV.
-3. Players scan, enter a name, pick a racer and tap **I'm ready!**
-4. Press **Start the race**. Everyone sees 5-4-3-2-1 and starts at the same moment.
-5. Each hurdle is a 5-letter word with 6 rows. Green = right spot, yellow = wrong spot, gray = not in the word. The word you just solved fills in row 1 of the next hurdle, and the final hurdle starts with all four words filled in and 2 rows left.
-6. **Everyone starts each hurdle together.** When you finish one, you see your result and who's still going. The next hurdle starts (after a 5-second countdown) only when everyone has solved or missed the current one. Waiting time doesn't count.
-7. Miss a hurdle and you see the word, get the penalty, and move on with everyone else. If someone is stuck or wanders off, the host can press **End this hurdle**: anyone still on it counts it as missed and everyone moves on.
-8. **Winner:** lowest total time (hurdle times + penalties). Fewer tries breaks a tie. The race ends when everyone finishes, or when you press **End race now**.
-9. **Start a rematch** gives a new race with new words. Phones get a one-tap **Join the rematch** button and the TV follows on its own.
+1. On `/host`, sign in (it remembers this phone for 30 days) and **Create a New Race**: title, the missed-hurdle penalty, **Just phones** or **With a TV**, how the **winner is decided** (fastest time, fewest tries, or tries + time with seconds per try), and random or typed words.
+2. **Just phones:** you're taken to the join screen on your phone. Your lobby shows the QR code and code for the others, and a **Start the race** button. **With a TV:** use the host console and press **Open TV display**.
+3. Everyone scans, picks a name and a racer, and taps **I'm ready!** Then start the race: everyone sees 5-4-3-2-1.
+4. Each hurdle is a 5-letter word with 6 rows (green = right spot, yellow = wrong spot, gray = not in the word). **BLANK** skips a square, or tap a square, to place letters where you want; you can only submit a full real word. No clocks are shown while you play.
+5. **Everyone starts each hurdle together.** When everyone has solved or missed it, each phone shows your **place on that hurdle, tries and time**, and the **Who's Winning?** standings. Everyone taps **Ready**; the next hurdle starts 3 seconds after the last person does (or when the host taps **Start now**). Its first row is the word you just solved; the final hurdle starts with all four words and 2 tries left.
+6. Miss a hurdle and you see the word, get the penalty, and carry on.
+7. The host can **Pause** (boards lock, the clock stops). To continue, the host taps **Continue** and everyone taps **Ready to continue**. Paused time never counts. **End hurdle** moves everyone on if someone is stuck.
+8. At the end: **You Won!** / **… wins!**, podium cards and the table with every hurdle's word and time. **Start a rematch** makes a new race with new words; others get a one-tap **Join the rematch**.
 
-Phones see where everyone is (pieces on a little track and their place), never anyone's letters. The TV shows each racer's hurdles, tries, a colour-only view of their current grid, and their running time. The words are revealed when the race is over.
-
-**Testing alone:** in the host lobby press **+ Add 3 demo players**. The bots guess every few seconds while the host or TV screen is open. They're on in development; set `ENABLE_DEMO_TOOLS=true` to allow them in production.
+**Testing alone:** in the lobby press **+ Add 3 demo players** (on in development; set `ENABLE_DEMO_TOOLS=true` in production). With a TV game, **👀 Watch demo players** shows each bot's phone live.
 
 ## Setting it up on Neon + Vercel
 

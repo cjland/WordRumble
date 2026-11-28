@@ -105,4 +105,17 @@ BEGIN
 END
 $migration$;
 
+-- Migration 0002_ready_pause (skipped if already applied)
+DO $migration$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM drizzle.__drizzle_migrations WHERE created_at = 1795828185855) THEN
+    EXECUTE $stmt$ALTER TABLE "games" ADD COLUMN "paused_at" timestamp with time zone$stmt$;
+    EXECUTE $stmt$ALTER TABLE "games" ADD COLUMN "ready_for" text$stmt$;
+    EXECUTE $stmt$ALTER TABLE "games" ADD COLUMN "ready_token" text$stmt$;
+    EXECUTE $stmt$ALTER TABLE "players" ADD COLUMN "ready_token" text$stmt$;
+    INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('f1ce04de1a85559b9eb3f353d49474a5d3a5c7ce0b59b282185a9d60edb44725', 1795828185855);
+  END IF;
+END
+$migration$;
+
 SELECT 'ready' AS word_rumble_database;

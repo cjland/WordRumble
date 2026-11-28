@@ -3,11 +3,13 @@
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 import { HowToPlay } from "@/components/HowToPlay";
-import { Countdown, Logo, Piece, QR, RaceBoard, ResultsTable, hurdleName, stillGoing, useConfetti } from "@/components/ui";
+import { FinalResults } from "@/components/FinalResults";
+import { Standings } from "@/components/Standings";
+import { Countdown, Logo, Piece, QR, RaceBoard, hurdleName, stillGoing, useConfetti } from "@/components/ui";
 import { useGameState, useServerNow } from "@/hooks/useGameState";
 import { joinUrlFor, prettyUrl } from "@/lib/client/api";
 import type { GameStateDTO } from "@/lib/dto";
-import { formatMs } from "@/lib/rules";
+import { SCORING_LABEL } from "@/lib/rules";
 
 export default function DisplayPage() {
   return (
@@ -43,27 +45,32 @@ function Display() {
     <main className="stage relative flex min-h-dvh flex-col px-[3vw] py-[2.5vh]">
       <FullscreenButton />
       {state.phase === "LOBBY" && <Lobby state={state} />}
-      {state.phase === "RACING" && now > 0 && now < opensAt && (
+      {state.phase === "RACING" && now > 0 && now < opensAt && !state.readyFor && (
         <Countdown ms={opensAt - now} label={idx === 0 ? "Get ready…" : `${hurdleName(idx)} of 5`} />
       )}
       {state.phase === "RACING" && (
         <>
           <header className="mb-4 flex items-center justify-between">
-            <Logo className="text-4xl" />
+            <Logo height={72} />
             <div className="font-display text-muted text-3xl">{state.title}</div>
             <div className="font-display text-5xl font-bold" aria-live="polite">
               {hurdleName(idx)} <span className="text-muted text-3xl">of 5</span>
             </div>
           </header>
-          {now >= opensAt && doneCount > 0 && waitingOn.length > 0 && (
+          {(state.readyFor || state.paused) && <ReadyBanner state={state} />}
+          {!state.readyFor && !state.paused && now >= opensAt && doneCount > 0 && waitingOn.length > 0 && (
             <div className="panel border-accent/50 mb-4 px-5 py-3 text-center text-3xl">
               ✅ {doneCount} done · ⏳ waiting for{" "}
               <b>{waitingOn.length <= 3 ? waitingOn.map((r) => r.name).join(", ") : `${waitingOn.length} racers`}</b>
             </div>
           )}
-          <RaceBoard racers={state.racers} now={now} big />
+          {state.readyFor === "NEXT" ? (
+            <Standings state={state} big subtitle={`After hurdle ${idx + 1} of 5`} />
+          ) : (
+            <RaceBoard racers={state.racers} now={now} big scoring={state.scoring} />
+          )}
           <p className="text-muted mt-auto pt-4 text-center text-xl">
-            Everyone starts each hurdle together · Missed hurdle = +{state.penaltySeconds}s · Fastest total solving time wins
+            Everyone starts each hurdle together · Missed hurdle = +{state.penaltySeconds}s · Winner: {SCORING_LABEL[state.scoring]}
           </p>
         </>
       )}
@@ -78,7 +85,7 @@ function Lobby({ state }: { state: GameStateDTO }) {
   return (
     <div className="grid flex-1 grid-cols-[auto_1fr] gap-[3vw]">
       <div className="flex flex-col items-center justify-center gap-5">
-        <Logo className="text-6xl" />
+        <Logo variant="full" height={250} />
         <div className="font-display text-muted text-3xl">{state.title}</div>
         <div className="font-display text-5xl font-bold">Scan to join</div>
         <QR url={url} size={320} />
@@ -109,39 +116,32 @@ function Lobby({ state }: { state: GameStateDTO }) {
 
 function Results({ state }: { state: GameStateDTO }) {
   useConfetti(true);
-  const top = state.racers.filter((r) => r.racing && r.place !== null && r.place <= 3);
-  const podium = [top.find((r) => r.place === 2), top.find((r) => r.place === 1), top.find((r) => r.place === 3)];
-  const heights = ["h-32", "h-44", "h-24"];
   return (
-    <div className="flex flex-1 flex-col gap-6">
-      <header className="flex items-center justify-between">
-        <Logo className="text-4xl" />
-        <div className="font-display text-5xl font-bold">🏁 Final results</div>
-        <div className="font-display text-muted text-3xl">{state.title}</div>
-      </header>
-      <div className="flex items-end justify-center gap-6">
-        {podium.map((r, i) =>
-          r ? (
-            <div key={r.id} className="flex w-64 flex-col items-center">
-              <Piece id={r.piece} size={i === 1 ? 90 : 64} />
-              <div className="font-display mt-2 truncate text-3xl font-bold">{r.name}</div>
-              <div className="text-muted font-mono text-2xl">{formatMs(r.totalMs)}</div>
-              <div
-                className={`mt-2 flex w-full items-start justify-center rounded-t-xl pt-2 text-5xl ${heights[i]} ${
-                  r.place === 1 ? "bg-accent/80" : r.place === 2 ? "bg-white/40" : "bg-[#c07a3a]/70"
-                }`}
-              >
-                {r.place === 1 ? "🥇" : r.place === 2 ? "🥈" : "🥉"}
-              </div>
-            </div>
+    <div className="flex flex-1 flex-col items-center gap-4">
+      <Logo height={80} />
+      <FinalResults state={state} big />
+    </div>
+  );
+}
+
+function ReadyBanner({ state }: { state: GameStateDTO }) {
+  const notReady = state.racers.filter((r) => r.racing && !r.finished && !r.checkedIn);
+  return (
+    <div className="panel border-accent/60 mb-4 px-5 py-3 text-center text-3xl">
+      {state.paused && !state.readyFor ? (
+        <>⏸ Paused</>
+      ) : (
+        <>
+          {state.readyFor === "RESUME" ? "⏸ Paused · " : "✅ Everyone's done! · "}
+          {notReady.length ? (
+            <>
+              waiting for <b>{notReady.map((r) => r.name).join(", ")}</b> to tap Ready
+            </>
           ) : (
-            <div key={i} className="w-64" />
-          ),
-        )}
-      </div>
-      <div className="panel p-4">
-        <ResultsTable racers={state.racers} words={state.words} big />
-      </div>
+            "everyone's ready!"
+          )}
+        </>
+      )}
     </div>
   );
 }

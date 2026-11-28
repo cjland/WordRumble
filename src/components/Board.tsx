@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiClientError } from "@/lib/client/api";
 import type { MyHurdleDTO, RowDTO } from "@/lib/dto";
-import { HURDLE_COUNT, ROWS, SOLVED, formatMs } from "@/lib/rules";
+import { HURDLE_COUNT, ROWS, SOLVED } from "@/lib/rules";
 import { isValidWord } from "@/lib/words";
 import { TileRow } from "./ui";
 
@@ -19,6 +19,7 @@ export function Board({
   now,
   onChange,
   readOnly = false,
+  paused = false,
 }: {
   code: string;
   hurdle: MyHurdleDTO;
@@ -26,8 +27,12 @@ export function Board({
   onChange: () => void;
   /** Watching someone else's phone: no typing, new rows flip in as they arrive. */
   readOnly?: boolean;
+  /** The host paused the game: no typing. */
+  paused?: boolean;
 }) {
-  const [typed, setTyped] = useState("");
+  // Five squares; null = empty. The BLANK key and tapping a square let you place letters anywhere.
+  const [slots, setSlots] = useState<(string | null)[]>([null, null, null, null, null]);
+  const [cursor, setCursor] = useState(0);
   const [local, setLocal] = useState<Record<string, RowDTO>>({});
   const [busy, setBusy] = useState(false);
   const [shake, setShake] = useState(false);
@@ -49,7 +54,7 @@ export function Board({
   const typedCount = rows.filter((r) => !r.prefilled).length;
   const done = rows.some((r) => r.pattern === SOLVED) || typedCount >= hurdle.typedAllowed || hurdle.status !== "ACTIVE";
   const notOpen = hurdle.openedAt ? new Date(hurdle.openedAt).getTime() > now : true;
-  const locked = readOnly || busy || done || notOpen;
+  const locked = readOnly || paused || busy || done || notOpen;
 
   // When watching, flip each new row in once as it shows up from the server.
   const newestKey = rows.length ? `${hurdle.idx}:${rows.length - 1}` : null;
@@ -79,14 +84,16 @@ export function Board({
     return m;
   }, [rows]);
 
+  const typed = slots.map((c) => c ?? " ").join("");
   const submit = useCallback(async () => {
     if (locked) return;
-    if (typed.length < 5) {
+    const word = slots.join("");
+    if (slots.some((c) => !c)) {
       setShake(true);
-      flash("Not enough letters");
+      flash(slots.every((c) => !c) ? "Type a word" : "Fill in all 5 letters");
       return;
     }
-    if (!isValidWord(typed)) {
+    if (!isValidWord(word)) {
       setShake(true);
       flash("Not in word list");
       return;
@@ -96,11 +103,12 @@ export function Board({
     try {
       const res = await api<GuessResponse>(`/api/games/${code}/guess`, {
         method: "POST",
-        body: { idx: hurdle.idx, row, word: typed },
+        body: { idx: hurdle.idx, row, word },
       });
       setLocal((l) => ({ ...l, [`${res.idx}:${res.row}`]: { word: res.word.toUpperCase(), pattern: res.pattern, prefilled: false } }));
       setFlipKey(`${res.idx}:${res.row}`);
-      setTyped("");
+      setSlots([null, null, null, null, null]);
+      setCursor(0);
       if (res.pattern === SOLVED) setTimeout(() => setWon(true), 550);
       onChange();
     } catch (err) {
@@ -112,16 +120,33 @@ export function Board({
     } finally {
       setBusy(false);
     }
-  }, [locked, typed, rows.length, code, hurdle.idx, onChange, flash]);
+  }, [locked, slots, rows.length, code, hurdle.idx, onChange, flash]);
 
   const press = useCallback(
     (k: string) => {
       if (locked) return;
       if (k === "enter") return void submit();
-      if (k === "back") return setTyped((t) => t.slice(0, -1));
-      if (/^[a-z]$/.test(k)) setTyped((t) => (t.length < 5 ? t + k : t));
+      if (k === "left") return setCursor((c) => Math.max(0, c - 1));
+      if (k === "right") return setCursor((c) => Math.min(5, c + 1));
+      if (k === "back") {
+        // Clear the square before the cursor (or under it, at the start) and step back.
+        const at = cursor > 0 && !slots[Math.min(cursor, 4)] ? cursor - 1 : Math.min(cursor, 4);
+        setSlots((s) => s.map((c, i) => (i === at ? null : c)));
+        setCursor(at);
+        return;
+      }
+      if (cursor > 4) return;
+      if (k === "blank") {
+        setSlots((s) => s.map((c, i) => (i === cursor ? null : c)));
+        setCursor(cursor + 1);
+        return;
+      }
+      if (/^[a-z]$/.test(k)) {
+        setSlots((s) => s.map((c, i) => (i === cursor ? k : c)));
+        setCursor(cursor + 1);
+      }
     },
-    [locked, submit],
+    [locked, submit, cursor, slots],
   );
 
   useEffect(() => {
@@ -132,6 +157,11 @@ export function Board({
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
       if (e.key === "Enter") press("enter");
       else if (e.key === "Backspace") press("back");
+      else if (e.key === " ") {
+        e.preventDefault();
+        press("blank");
+      } else if (e.key === "ArrowLeft") press("left");
+      else if (e.key === "ArrowRight") press("right");
       else if (/^[a-zA-Z]$/.test(e.key)) press(e.key.toLowerCase());
     };
     window.addEventListener("keydown", onKey);
@@ -144,9 +174,8 @@ export function Board({
     return () => clearTimeout(t);
   }, [shake]);
 
-  const elapsed = hurdle.openedAt ? Math.max(0, now - new Date(hurdle.openedAt).getTime()) : 0;
   const left = hurdle.typedAllowed - typedCount;
-  const tile = "min(58px, calc((100vw - 56px) / 5), calc((100dvh - 330px) / 6))";
+  const tile = "min(58px, calc((100vw - 56px) / 5), calc((100dvh - 360px) / 6))";
 
   return (
     <div className="flex flex-1 flex-col items-center">
@@ -157,9 +186,7 @@ export function Board({
         <span aria-live="polite">
           {done ? "" : `${left} ${left === 1 ? "try" : "tries"} left`}
         </span>
-        <span className="font-mono text-base text-white tabular-nums" aria-label="Time on this hurdle">
-          ⏱ {formatMs(elapsed)}
-        </span>
+        <span className="text-xs">{paused ? "⏸ Paused" : ""}</span>
       </div>
 
       <div className="relative flex flex-col gap-[6px]" role="grid" aria-label="Your guesses">
@@ -184,7 +211,16 @@ export function Board({
             );
           }
           const current = r === rows.length && !done;
-          return <TileRow key={r} letters={current ? typed.toUpperCase() : ""} shake={current && shake} size={tile} />;
+          return (
+            <TileRow
+              key={r}
+              letters={current ? typed.toUpperCase() : ""}
+              shake={current && shake}
+              size={tile}
+              cursor={current && !locked ? cursor : undefined}
+              onTap={current && !locked ? (i) => setCursor(i) : undefined}
+            />
+          );
         })}
       </div>
 
@@ -202,9 +238,14 @@ export function Board({
               </button>
             ))}
             {i === 2 && (
-              <button type="button" className="key key-wide" onClick={() => press("back")} disabled={locked} aria-label="Delete">
-                DELETE
-              </button>
+              <>
+                <button type="button" className="key key-wide" onClick={() => press("blank")} disabled={locked} aria-label="Blank: skip a square">
+                  BLANK
+                </button>
+                <button type="button" className="key key-wide" onClick={() => press("back")} disabled={locked} aria-label="Delete">
+                  ⌫
+                </button>
+              </>
             )}
           </div>
         ))}

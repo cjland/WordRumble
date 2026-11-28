@@ -29,6 +29,10 @@ export type RacerDTO = {
   missed: number;
   attempts: number;
   totalMs: number;
+  /** What the race is decided on (lower is better): ms, or tries in "tries" mode. */
+  score: number;
+  /** Has tapped Ready for the current ready check. */
+  checkedIn: boolean;
   hurdles: PublicHurdleDTO[];
 };
 
@@ -70,12 +74,22 @@ export type GameStateDTO = {
   hurdleOpensAt: string | null;
   finishedAt: string | null;
   penaltySeconds: number;
+  scoring: "time" | "tries" | "triesTime";
+  secondsPerTry: number;
+  /** Paused by the host (clock stopped, boards locked). */
+  paused: boolean;
+  /** A ready check in progress: start the next hurdle, or continue after a pause. */
+  readyFor: "NEXT" | "RESUME" | null;
+  /** This viewer is the host (signed in on this device), so a phone can show host controls. */
+  amHost: boolean;
   racers: RacerDTO[];
   /** The five words, only after the race is over. */
   words: string[] | null;
+  /** Each hurdle's word once everyone has finished that hurdle (null until then). */
+  roundWords: (string | null)[];
   nextCode: string | null;
   /** For the TV/host: the rematch's display key, so the TV can follow along. */
   nextDisplayKey?: string;
-  me?: MeDTO & { isBot?: boolean };
+  me?: MeDTO & { isBot?: boolean; checkedIn: boolean };
   host?: { displayKey: string; customWords: boolean; demoTools: boolean };
 };

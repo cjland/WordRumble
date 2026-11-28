@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Logo, TileRow } from "@/components/ui";
+import { Logo } from "@/components/ui";
 
 export default function Home() {
   const router = useRouter();
@@ -12,8 +12,7 @@ export default function Home() {
   return (
     <main className="stage mx-auto flex min-h-dvh max-w-xl flex-col items-center justify-center gap-8 px-5 py-12">
       <div className="flex flex-col items-center gap-4 text-center">
-        <Logo className="text-5xl" />
-        <TileRow letters="RACE!" pattern="GYGBG" size={44} />
+        <Logo variant="full" height={230} />
         <p className="text-muted text-lg">Race your family through five word puzzles.</p>
       </div>
       <form

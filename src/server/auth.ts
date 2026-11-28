@@ -8,7 +8,8 @@ import { env } from "@/lib/env";
 import { ApiError } from "@/lib/errors";
 
 export const HOST_COOKIE = "hd_host";
-const HOST_SESSION_HOURS = 12;
+/** Long enough that a host who plays on their own phone signs in once. */
+const HOST_SESSION_HOURS = 24 * 30;
 const PLAYER_COOKIE_DAYS = 7;
 
 /** Player cookies are named per game so one phone can be in several games at once. */

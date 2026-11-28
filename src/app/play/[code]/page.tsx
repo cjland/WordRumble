@@ -4,15 +4,19 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { Board } from "@/components/Board";
+import { FinalResults } from "@/components/FinalResults";
 import { HowToPlay } from "@/components/HowToPlay";
-import { Countdown, HurdleTrack, Logo, MiniGrid, Piece, ResultsTable, placeBadge, useConfetti } from "@/components/ui";
+import { Standings } from "@/components/Standings";
+import { Countdown, HurdleTrack, Logo, MiniGrid, Piece, QR, hurdleName, stillGoing, useConfetti } from "@/components/ui";
 import { useGameState, useServerNow } from "@/hooks/useGameState";
-import { api } from "@/lib/client/api";
-import type { GameStateDTO, MeDTO, MyHurdleDTO } from "@/lib/dto";
-import { HURDLE_COUNT, formatMs, ordinal } from "@/lib/rules";
+import { api, ApiClientError, joinUrlFor, prettyUrl } from "@/lib/client/api";
+import type { GameStateDTO, MyHurdleDTO } from "@/lib/dto";
+import { HURDLE_COUNT, SCORING_LABEL, formatMs, ordinal, roundPlaces } from "@/lib/rules";
 
-/** How long a just-finished hurdle stays on screen (bounce / last row) before the break card. */
+/** How long a just-finished hurdle stays on screen (last row flips / bounces) before the next card. */
 const LINGER_MS = 1300;
+
+type Me = NonNullable<GameStateDTO["me"]>;
 
 export default function PlayPage() {
   return (
@@ -46,173 +50,206 @@ function Play() {
   }
   const me = state.me;
   const readOnly = Boolean(watch);
+  const host = state.amHost && !readOnly;
 
-  if (state.phase === "LOBBY") return <Lobby state={state} me={me} onChange={refresh} readOnly={readOnly} />;
+  if (state.phase === "LOBBY") return <Lobby state={state} me={me} onChange={refresh} readOnly={readOnly} host={host} />;
 
-  const startsAt = state.raceStartsAt ? new Date(state.raceStartsAt).getTime() : 0;
-  if (state.phase === "RACING" && me.racing && now > 0 && now < startsAt) return <Countdown ms={startsAt - now} />;
-
-  if (!me.racing) return <Spectator state={state} />;
-  if (me.finishedAt || state.phase !== "RACING") return <Finished state={state} me={me} readOnly={readOnly} />;
-
-  return <Racing state={state} me={me} now={now} onChange={refresh} readOnly={readOnly} />;
-}
-
-function Racing({
-  state,
-  me,
-  now,
-  onChange,
-  readOnly,
-}: {
-  state: GameStateDTO;
-  me: MeDTO;
-  now: number;
-  onChange: () => void;
-  readOnly: boolean;
-}) {
-  const idx = state.currentHurdle;
-  const cur = me.hurdles[idx];
   const opensAt = state.hurdleOpensAt ? new Date(state.hurdleOpensAt).getTime() : 0;
-  // The hurdle I finished most recently: keep its board up briefly so the last row can flip/bounce.
-  const lastDone = [...me.hurdles].reverse().find((h) => h.endedAt);
-  const lastEnd = lastDone?.endedAt ? new Date(lastDone.endedAt).getTime() : 0;
+  if (state.phase === "RACING" && me.racing && state.currentHurdle === 0 && now > 0 && now < opensAt) return <Countdown ms={opensAt - now} />;
 
-  let view: "board" | "wait" | "next" = "wait";
-  let shown: MyHurdleDTO | undefined = cur;
-  if (lastDone && now < lastEnd + LINGER_MS) {
-    view = "board";
-    shown = lastDone;
-  } else if (cur?.status === "ACTIVE" && now < opensAt) view = "next";
-  else if (cur?.status === "ACTIVE") view = "board";
-
-  const statuses = me.hurdles.map((h) => h.status);
+  const over = state.phase !== "RACING";
   return (
     <main className="stage flex min-h-dvh flex-col">
-      <header className="flex items-center justify-between px-3 pt-2">
-        <span className="text-muted flex items-center gap-1 text-sm">
-          <Piece id={me.piece} size={20} /> {me.name}
-        </span>
-        <HurdleTrack statuses={statuses} size={30} current={shown?.idx ?? idx} />
-        <MyTotal me={me} now={now} penaltySeconds={state.penaltySeconds} />
-      </header>
-      <MiniTrack state={state} meId={me.id} />
-      {view === "board" && shown ? (
-        <Board key={shown.idx} code={state.code} hurdle={shown} now={now} onChange={onChange} readOnly={readOnly} />
-      ) : view === "next" ? (
-        <NextCard state={state} me={me} idx={idx} ms={opensAt - now} />
+      {host && !over && <HostBar state={state} now={now} onChange={refresh} />}
+      {!me.racing ? (
+        <Spectator state={state} />
+      ) : over ? (
+        <Final state={state} me={me} readOnly={readOnly} host={host} />
+      ) : me.finishedAt ? (
+        <FinishedWaiting state={state} me={me} />
       ) : (
-        <WaitCard state={state} me={me} idx={idx} />
+        <Racing state={state} me={me} now={now} onChange={refresh} readOnly={readOnly} />
       )}
     </main>
   );
 }
 
-/** "Hurdle cleared! 3 tries · 14.2s" or "Knocked it over! The word was …" */
-function MyResult({ h, penaltySeconds }: { h: MyHurdleDTO; penaltySeconds: number }) {
+/* ---------------- Racing ---------------- */
+
+function Racing({ state, me, now, onChange, readOnly }: { state: GameStateDTO; me: Me; now: number; onChange: () => void; readOnly: boolean }) {
+  const idx = state.currentHurdle;
+  const cur = me.hurdles[idx];
+  const opensAt = state.hurdleOpensAt ? new Date(state.hurdleOpensAt).getTime() : 0;
+  const lastDone = [...me.hurdles].reverse().find((h) => h.endedAt);
+  const lastEnd = lastDone?.endedAt ? new Date(lastDone.endedAt).getTime() : 0;
+
+  let view: "board" | "wait" | "ready" | "next" | "paused" = "wait";
+  let shown: MyHurdleDTO | undefined = cur;
+  if (lastDone && now < lastEnd + LINGER_MS) {
+    view = "board";
+    shown = lastDone;
+  } else if (state.readyFor === "NEXT") view = "ready";
+  else if (state.paused) view = "paused";
+  else if (cur?.status === "ACTIVE" && now < opensAt) view = "next";
+  else if (cur?.status === "ACTIVE") view = "board";
+
+  return (
+    <>
+      <header className="px-2 pt-2">
+        <HurdleTrack statuses={me.hurdles.map((h) => h.status)} size={42} current={shown?.idx ?? idx} />
+        <div className="text-muted mt-0.5 flex items-center justify-center gap-1 text-sm">
+          <Piece id={me.piece} size={18} /> {me.name}
+        </div>
+      </header>
+      <MiniTrack state={state} meId={me.id} />
+      {view === "board" && shown ? (
+        <Board key={shown.idx} code={state.code} hurdle={shown} now={now} onChange={onChange} readOnly={readOnly} />
+      ) : view === "paused" ? (
+        <PausedCard state={state} me={me} onChange={onChange} readOnly={readOnly} />
+      ) : view === "ready" ? (
+        <RoundDoneCard state={state} me={me} idx={idx} onChange={onChange} readOnly={readOnly} />
+      ) : view === "next" ? (
+        <NextCard state={state} idx={idx} ms={opensAt - now} />
+      ) : (
+        <WaitCard state={state} me={me} idx={idx} />
+      )}
+    </>
+  );
+}
+
+/** Rule: at the end of a hurdle you see your place on it, your tries and your time. */
+function MyRoundResult({ state, me, idx }: { state: GameStateDTO; me: Me; idx: number }) {
+  const h = me.hurdles[idx];
+  if (!h || h.status === "ACTIVE" || h.status === "PENDING") return null;
+  const rules = { scoring: state.scoring, secondsPerTry: state.secondsPerTry, penaltySeconds: state.penaltySeconds };
+  const places = roundPlaces(state.racers.filter((r) => r.racing), idx, rules);
+  const place = places.get(me.id);
+  const roundDone = state.readyFor === "NEXT" || state.currentHurdle > idx;
   const cleared = h.status === "SOLVED";
   return (
-    <div className="text-center">
-      <div className="font-display text-4xl font-bold">{cleared ? "Hurdle cleared! 🎉" : "Knocked it over!"}</div>
-      {cleared ? (
-        <p className="text-muted mt-2 text-lg">
-          {h.attempts} {h.attempts === 1 ? "try" : "tries"} · {formatMs(h.ms ?? 0)}
+    <div className="panel w-full max-w-md p-4 text-center">
+      <div className="font-display text-3xl font-bold">{cleared ? "Hurdle cleared! 🎉" : "Knocked it over!"}</div>
+      {!cleared && (
+        <p className="text-muted mt-1">
+          The word was <span className="font-mono font-bold tracking-widest text-white">{h.answer}</span>{" "}
+          <span className="text-bad">(+{state.penaltySeconds}s)</span>
         </p>
+      )}
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        <Big label={roundDone ? "Place" : "Place so far"} value={place ? ordinal(place) : "–"} />
+        <Big label="Tries" value={cleared ? String(h.attempts) : "✗"} />
+        <Big label="Time" value={formatMs(h.ms ?? 0)} />
+      </div>
+    </div>
+  );
+}
+
+function Big({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl bg-white/5 py-2">
+      <div className="font-display text-3xl font-bold tabular-nums">{value}</div>
+      <div className="text-muted text-xs tracking-wide uppercase">{label}</div>
+    </div>
+  );
+}
+
+/** I'm done with this hurdle; others are still on it. */
+function WaitCard({ state, me, idx }: { state: GameStateDTO; me: Me; idx: number }) {
+  const left = stillGoing(state.racers, idx);
+  return (
+    <div className="flex flex-1 flex-col items-center gap-4 p-4" aria-live="polite">
+      <MyRoundResult state={state} me={me} idx={idx} />
+      <p className="text-center text-lg">
+        {left.length > 0 ? `Waiting for ${left.length === 1 ? left[0].name : `${left.length} more racers`}…` : "Everyone's done!"}
+      </p>
+      <ul className="w-full max-w-md space-y-1.5">
+        {left.map((r) => (
+          <li key={r.id} className="flex items-center gap-2 rounded-lg bg-white/5 px-3 py-1.5">
+            <Piece id={r.piece} size={20} />
+            <span className="flex-1 truncate">{r.name}</span>
+            <span className="text-muted text-sm">{r.hurdles[idx].attempts} tries so far</span>
+            <MiniGrid h={r.hurdles[idx]} size={5} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Everyone has finished the hurdle: results, standings, and a Ready button for the next one. */
+function RoundDoneCard({ state, me, idx, onChange, readOnly }: { state: GameStateDTO; me: Me; idx: number; onChange: () => void; readOnly: boolean }) {
+  return (
+    <div className="flex flex-1 flex-col items-center gap-4 p-4" aria-live="polite">
+      <MyRoundResult state={state} me={me} idx={idx} />
+      <ReadyButton state={state} me={me} onChange={onChange} readOnly={readOnly} label={`Ready for ${hurdleName(idx + 1).toLowerCase()}!`} />
+      <Standings state={state} meId={me.id} subtitle={`After hurdle ${idx + 1} of ${HURDLE_COUNT} · ${SCORING_LABEL[state.scoring]}`} />
+    </div>
+  );
+}
+
+function PausedCard({ state, me, onChange, readOnly }: { state: GameStateDTO; me: Me; onChange: () => void; readOnly: boolean }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center" aria-live="polite">
+      <div className="text-6xl" aria-hidden>
+        ⏸
+      </div>
+      <h2 className="font-display text-4xl font-bold">Paused</h2>
+      <p className="text-muted">The clock is stopped. Your board is safe.</p>
+      {state.readyFor === "RESUME" ? (
+        <ReadyButton state={state} me={me} onChange={onChange} readOnly={readOnly} label="Ready to continue!" />
       ) : (
-        <p className="text-muted mt-2 text-lg">
-          The word was <span className="font-mono font-bold tracking-widest text-white">{h.answer}</span>
-          <br />
-          <span className="text-bad">+{penaltySeconds}s penalty</span>
-        </p>
+        <p className="text-muted">Waiting for the host to continue…</p>
       )}
     </div>
   );
 }
 
-/** Everyone's result on one hurdle: fastest first, misses last, people still going at the end. */
-function HurdleResults({ state, idx, meId }: { state: GameStateDTO; idx: number; meId: string }) {
-  const rows = state.racers
-    .filter((r) => r.racing)
-    .map((r) => ({ r, h: r.hurdles[idx] }))
-    .sort((a, b) => {
-      const rank = (x: typeof a) => (x.h.status === "SOLVED" ? 0 : x.h.status === "MISSED" ? 1 : 2);
-      return rank(a) - rank(b) || (a.h.ms ?? 0) - (b.h.ms ?? 0) || a.h.attempts - b.h.attempts;
-    });
+/** Tap Ready; shows who we're still waiting for. */
+function ReadyButton({ state, me, onChange, readOnly, label }: { state: GameStateDTO; me: Me; onChange: () => void; readOnly: boolean; label: string }) {
+  const [busy, setBusy] = useState(false);
+  const waiting = state.racers.filter((r) => r.racing && !r.finished && !r.checkedIn);
+  const tap = async () => {
+    setBusy(true);
+    try {
+      await api(`/api/games/${state.code}/checkin`, { method: "POST" });
+      onChange();
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <ul className="w-full max-w-sm space-y-1.5" aria-label={`Results for hurdle ${idx + 1}`}>
-      {rows.map(({ r, h }) => (
-        <li key={r.id} className={`flex items-center gap-2 rounded-lg px-3 py-1.5 ${r.id === meId ? "bg-accent/15" : "bg-white/5"}`}>
-          <Piece id={r.piece} size={20} />
-          <span className="flex-1 truncate">{r.name}</span>
-          {h.status === "ACTIVE" ? (
-            <span className="text-muted flex items-center gap-2 text-sm">
-              still going <MiniGrid h={h} size={5} />
-            </span>
-          ) : h.status === "MISSED" ? (
-            <span className="text-bad text-sm tabular-nums">missed · {formatMs(h.ms ?? 0)}</span>
-          ) : (
-            <span className="text-sm tabular-nums">
-              {h.attempts} {h.attempts === 1 ? "try" : "tries"} · <b>{formatMs(h.ms ?? 0)}</b>
-            </span>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** I'm done with this hurdle; others are still on it. */
-function WaitCard({ state, me, idx }: { state: GameStateDTO; me: MeDTO; idx: number }) {
-  const h = me.hurdles[idx];
-  const left = state.racers.filter((r) => r.racing && r.hurdles[idx]?.status === "ACTIVE");
-  return (
-    <div className="flex flex-1 flex-col items-center gap-5 p-5" aria-live="polite">
-      {h && h.status !== "ACTIVE" && <MyResult h={h} penaltySeconds={state.penaltySeconds} />}
-      <p className="text-center text-lg">
-        {left.length > 0 ? (
-          <>
-            Waiting for {left.length === 1 ? left[0].name : `${left.length} more racers`}…
-            <span className="text-muted block text-sm">The next hurdle starts when everyone is done.</span>
-          </>
-        ) : (
-          "Everyone's done! Next hurdle coming up…"
-        )}
+    <div className="flex w-full max-w-md flex-col items-center gap-2">
+      {me.checkedIn ? (
+        <div className="btn btn-ghost w-full py-4 text-xl" role="status">
+          ✓ You&apos;re ready
+        </div>
+      ) : (
+        <button type="button" className="btn btn-go w-full py-4 text-2xl" onClick={tap} disabled={busy || readOnly}>
+          {label}
+        </button>
+      )}
+      <p className="text-muted text-center text-sm">
+        {waiting.length === 0 ? "Everyone's ready…" : `Waiting for ${waiting.map((r) => r.name).join(", ")}`}
       </p>
-      <HurdleResults state={state} idx={idx} meId={me.id} />
     </div>
   );
 }
 
-/** Everyone finished the last hurdle: countdown to the next one, with how that hurdle went. */
-function NextCard({ state, me, idx, ms }: { state: GameStateDTO; me: MeDTO; idx: number; ms: number }) {
-  const prev = me.hurdles[idx - 1];
+/** Everyone is ready: short countdown to the next hurdle. */
+function NextCard({ state, idx, ms }: { state: GameStateDTO; idx: number; ms: number }) {
+  const prevWord = state.roundWords[idx - 1];
   return (
-    <div className="flex flex-1 flex-col items-center gap-5 p-5" aria-live="polite">
-      {prev && <MyResult h={prev} penaltySeconds={state.penaltySeconds} />}
-      <p className="text-center text-xl">
-        {idx === HURDLE_COUNT - 1 ? "Final hurdle" : `Hurdle ${idx + 1}`} starts in{" "}
-        <span className="text-accent font-display text-4xl font-bold">{Math.max(1, Math.ceil(ms / 1000))}</span>
-        <span className="text-muted mt-1 block text-sm">
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center" aria-live="polite">
+      <p className="text-muted text-xl">{state.paused ? "Continuing in" : `${hurdleName(idx)} starts in`}</p>
+      <div className="font-display text-accent text-8xl font-bold">{Math.max(1, Math.ceil(ms / 1000))}</div>
+      {idx > 0 && (
+        <p className="text-muted max-w-xs text-sm">
           {idx === HURDLE_COUNT - 1
             ? "Your four words are already filled in. You get 2 guesses!"
-            : `${prev?.answer ?? "The last word"} is already filled in as your first row.`}
-        </span>
-      </p>
-      {idx > 0 && <HurdleResults state={state} idx={idx - 1} meId={me.id} />}
+            : `${prevWord ?? "The last word"} is already filled in as your first row.`}
+        </p>
+      )}
     </div>
-  );
-}
-
-function MyTotal({ me, now, penaltySeconds }: { me: MeDTO; now: number; penaltySeconds: number }) {
-  let total = 0;
-  for (const h of me.hurdles) {
-    if (h.ms !== null) total += h.ms + (h.status === "MISSED" ? penaltySeconds * 1000 : 0);
-    else if (h.status === "ACTIVE" && h.openedAt) total += Math.max(0, now - new Date(h.openedAt).getTime());
-  }
-  return (
-    <span className="font-mono text-sm tabular-nums" aria-label="Total time">
-      Σ {formatMs(total)}
-    </span>
   );
 }
 
@@ -225,9 +262,6 @@ function MiniTrack({ state, meId }: { state: GameStateDTO; meId: string }) {
     <div className="mx-auto mt-1 w-full max-w-sm px-3" aria-label={me?.place ? `You are in ${ordinal(me.place)} place` : undefined}>
       <div className="relative h-7">
         <div className="absolute top-1/2 right-2 left-2 h-[3px] -translate-y-1/2 rounded bg-white/15" />
-        {Array.from({ length: HURDLE_COUNT + 1 }, (_, i) => (
-          <div key={i} className="absolute top-1/2 h-2.5 w-[3px] -translate-y-1/2 bg-white/25" style={{ left: `calc(${(i / HURDLE_COUNT) * 100}% * 0.96 + 2%)` }} />
-        ))}
         {racers.map((r, n) => {
           const stack = racers.filter((x, j) => j < n && x.hurdlesDone === r.hurdlesDone).length;
           return (
@@ -251,8 +285,83 @@ function MiniTrack({ state, meId }: { state: GameStateDTO; meId: string }) {
   );
 }
 
-function Lobby({ state, me, onChange, readOnly }: { state: GameStateDTO; me: MeDTO; onChange: () => void; readOnly: boolean }) {
+/* ---------------- Host controls on a phone ---------------- */
+
+function useHostAction(code: string, onChange: () => void) {
   const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const act = async (body: Record<string, unknown>): Promise<{ code?: string } | undefined> => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await api<{ code?: string }>(`/api/games/${code}/action`, { method: "POST", body });
+      onChange();
+      return r;
+    } catch (err) {
+      if (err instanceof ApiClientError && err.code === "UNREADY_PLAYERS") {
+        const n = Number(err.details?.notReady ?? 0);
+        if (confirm(`${n} ${n === 1 ? "player isn't" : "players aren't"} ready. Start without them?`)) return act({ ...body, allowUnready: true });
+      } else setMsg(err instanceof ApiClientError ? err.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, msg, act };
+}
+
+/** Pause / continue / start now / end hurdle, for a host playing on their own phone. */
+function HostBar({ state, now, onChange }: { state: GameStateDTO; now: number; onChange: () => void }) {
+  const { busy, msg, act } = useHostAction(state.code, onChange);
+  const opensAt = state.hurdleOpensAt ? new Date(state.hurdleOpensAt).getTime() : 0;
+  const open = now >= opensAt;
+  const going = stillGoing(state.racers, state.currentHurdle);
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-2 border-b border-white/10 bg-black/20 px-2 py-1.5 text-sm" aria-label="Host controls">
+      <span className="text-muted mr-1">Host:</span>
+      {state.readyFor ? (
+        <button className="btn btn-ghost min-h-9 px-3 py-1 text-sm" disabled={busy} onClick={() => act({ action: "proceed" })}>
+          ▶ Start now
+        </button>
+      ) : state.paused ? (
+        <button className="btn btn-go min-h-9 px-3 py-1 text-sm" disabled={busy} onClick={() => act({ action: "resume" })}>
+          ▶ Continue
+        </button>
+      ) : (
+        open && (
+          <button className="btn btn-ghost min-h-9 px-3 py-1 text-sm" disabled={busy} onClick={() => act({ action: "pause" })}>
+            ⏸ Pause
+          </button>
+        )
+      )}
+      {!state.paused && !state.readyFor && open && going.length > 0 && (
+        <button
+          className="btn btn-ghost min-h-9 px-3 py-1 text-sm"
+          disabled={busy}
+          onClick={() =>
+            confirm(`End this hurdle? ${going.map((r) => r.name).join(", ")} will count it as missed (+${state.penaltySeconds}s).`) &&
+            act({ action: "endHurdle" })
+          }
+        >
+          ⏭ End hurdle
+        </button>
+      )}
+      <button
+        className="btn btn-danger min-h-9 px-3 py-1 text-sm"
+        disabled={busy}
+        onClick={() => confirm("End the race now?") && act({ action: "end" })}
+      >
+        ■ End race
+      </button>
+      {msg && <span className="text-bad w-full text-center">{msg}</span>}
+    </div>
+  );
+}
+
+/* ---------------- Lobby ---------------- */
+
+function Lobby({ state, me, onChange, readOnly, host }: { state: GameStateDTO; me: Me; onChange: () => void; readOnly: boolean; host: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const { busy: hostBusy, msg, act } = useHostAction(state.code, onChange);
   const toggle = async () => {
     setBusy(true);
     try {
@@ -263,12 +372,22 @@ function Lobby({ state, me, onChange, readOnly }: { state: GameStateDTO; me: MeD
     }
   };
   const others = state.racers.filter((r) => r.id !== me.id);
+  const ready = state.racers.filter((r) => r.ready).length;
+  const joinUrl = joinUrlFor(state.code);
   return (
     <main className="stage flex min-h-dvh flex-col items-center p-5">
-      <Logo className="text-2xl" />
-      <div className="mt-6 flex flex-col items-center">
-        <Piece id={me.piece} size={64} />
-        <div className="font-display mt-2 text-2xl font-bold">{me.name}</div>
+      <Logo variant="full" height={120} />
+      {host && (
+        <div className="panel mt-3 flex w-full max-w-sm flex-col items-center gap-2 p-4">
+          <p className="font-display text-xl">Scan to join</p>
+          <QR url={joinUrl} size={180} />
+          <div className="font-mono text-3xl font-bold tracking-widest">{state.code}</div>
+          <div className="text-muted text-xs">{prettyUrl(joinUrl)}</div>
+        </div>
+      )}
+      <div className="mt-4 flex flex-col items-center">
+        <Piece id={me.piece} size={56} />
+        <div className="font-display mt-1 text-2xl font-bold">{me.name}</div>
         {!readOnly && (
           <Link href={`/join/${state.code}?edit=1`} className="text-muted text-sm underline">
             Change name or piece
@@ -279,19 +398,29 @@ function Lobby({ state, me, onChange, readOnly }: { state: GameStateDTO; me: MeD
         type="button"
         onClick={toggle}
         disabled={busy || readOnly}
-        className={`btn mt-8 w-full max-w-xs py-5 text-2xl ${me.ready ? "btn-ghost" : "btn-go"}`}
+        className={`btn mt-5 w-full max-w-xs py-5 text-2xl ${me.ready ? "btn-ghost" : "btn-go"}`}
         aria-pressed={me.ready}
       >
         {me.ready ? "✓ Ready! (tap to undo)" : "I'm ready!"}
       </button>
-      <p className="text-muted mt-3 text-center text-sm">
-        {me.ready ? "Waiting for the host to start the race…" : "Tap when you're ready to race."}
-      </p>
-      <div className="mt-6 w-full max-w-sm">
-        <HowToPlay penaltySeconds={state.penaltySeconds} />
-      </div>
+      {host ? (
+        <div className="mt-3 flex w-full max-w-xs flex-col gap-2">
+          <button className="btn btn-primary py-4 text-xl" disabled={hostBusy || ready === 0} onClick={() => act({ action: "start" })}>
+            🏁 Start the race ({ready} ready)
+          </button>
+          {state.host?.demoTools && (
+            <button className="btn btn-ghost text-sm" disabled={hostBusy} onClick={() => act({ action: "demo" })}>
+              + Add 3 demo players
+            </button>
+          )}
+          {msg && <p className="text-bad text-center text-sm">{msg}</p>}
+        </div>
+      ) : (
+        <p className="text-muted mt-3 text-center text-sm">{me.ready ? "Waiting for the host to start the race…" : "Tap when you're ready to race."}</p>
+      )}
+      <p className="text-muted mt-3 text-sm">Winner: {SCORING_LABEL[state.scoring]}</p>
       {others.length > 0 && (
-        <div className="mt-6 w-full max-w-sm">
+        <div className="mt-4 w-full max-w-sm">
           <h2 className="text-muted mb-2 text-sm">Also here</h2>
           <ul className="flex flex-wrap gap-2">
             {others.map((r) => (
@@ -302,83 +431,80 @@ function Lobby({ state, me, onChange, readOnly }: { state: GameStateDTO; me: MeD
           </ul>
         </div>
       )}
+      <div className="mt-6 w-full max-w-sm">
+        <HowToPlay penaltySeconds={state.penaltySeconds} />
+      </div>
     </main>
   );
 }
+
+/* ---------------- After the race ---------------- */
 
 function Spectator({ state }: { state: GameStateDTO }) {
   return (
-    <main className="stage flex min-h-dvh flex-col items-center p-5 text-center">
-      <Logo className="text-2xl" />
-      <h1 className="font-display mt-8 text-3xl font-bold">{state.phase === "RACING" ? "Race in progress" : "Race over"}</h1>
+    <div className="flex flex-col items-center p-5 text-center">
+      <Logo height={56} />
+      <h1 className="font-display mt-6 text-3xl font-bold">{state.phase === "RACING" ? "Race in progress" : "Race over"}</h1>
       <p className="text-muted mt-2">This race started before you were ready. You&apos;re in the next one!</p>
-      <Rematch state={state} />
-      {state.phase !== "RACING" && (
-        <div className="mt-6 w-full max-w-2xl">
-          <ResultsTable racers={state.racers} words={state.words} />
-        </div>
-      )}
-    </main>
+      <Rematch state={state} host={false} />
+      <div className="mt-6 w-full">
+        {state.phase === "RACING" ? (
+          <Standings state={state} subtitle={`${hurdleName(state.currentHurdle)} of ${HURDLE_COUNT}`} />
+        ) : (
+          <FinalResults state={state} />
+        )}
+      </div>
+    </div>
   );
 }
 
-function Finished({ state, me, readOnly }: { state: GameStateDTO; me: MeDTO; readOnly: boolean }) {
-  const mine = state.racers.find((r) => r.id === me.id);
-  const over = state.phase !== "RACING";
-  const stillRacing = state.racers.filter((r) => r.racing && !r.finished).length;
-  useConfetti(Boolean(over && mine?.place === 1 && !readOnly));
+function FinishedWaiting({ state, me }: { state: GameStateDTO; me: Me }) {
+  const left = state.racers.filter((r) => r.racing && !r.finished);
   return (
-    <main className="stage flex min-h-dvh flex-col items-center p-5 text-center">
-      <HurdleTrack statuses={me.hurdles.map((h) => h.status)} size={34} />
-      <h1 className="font-display mt-4 text-4xl font-bold">
-        {over ? (mine?.place === 1 ? "You won! 🏆" : "Race over!") : me.finishedAt ? "Finished! 🏁" : "Race over!"}
-      </h1>
-      {mine && (
-        <p className="mt-2 text-xl">
-          {placeBadge(mine.place)} {!over && "so far · "}
-          <span className="font-mono font-bold">{formatMs(mine.totalMs)}</span> · {mine.attempts} tries
-        </p>
-      )}
-      {!over && <p className="text-muted mt-1">Waiting for {stillRacing} more {stillRacing === 1 ? "racer" : "racers"}…</p>}
-
-      <div className="mt-5 grid w-full max-w-sm grid-cols-5 gap-2">
-        {me.hurdles.map((h) => (
-          <div key={h.idx} className={`panel px-1 py-2 text-center ${h.status === "MISSED" ? "border-bad/60" : ""}`}>
-            <div className="text-muted text-[11px]">{h.idx === HURDLE_COUNT - 1 ? "Final" : `#${h.idx + 1}`}</div>
-            <div className="font-mono text-xs font-bold tracking-wider">{h.answer ?? "?????"}</div>
-            <div className="text-sm tabular-nums">{h.ms !== null ? formatMs(h.ms) : "–"}</div>
-            <div className={`text-[11px] ${h.status === "MISSED" ? "text-bad" : "text-muted"}`}>
-              {h.status === "MISSED" ? "missed" : h.status === "SOLVED" ? `${h.attempts} ${h.attempts === 1 ? "try" : "tries"}` : ""}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {!readOnly && <Rematch state={state} />}
-
-      <div className="mt-6 w-full max-w-2xl">
-        <ResultsTable racers={state.racers} words={state.words} />
-      </div>
-    </main>
+    <div className="flex flex-col items-center gap-4 p-4 text-center">
+      <HurdleTrack statuses={me.hurdles.map((h) => h.status)} size={42} />
+      <h1 className="font-display text-4xl font-bold">Finished! 🏁</h1>
+      <MyRoundResult state={state} me={me} idx={HURDLE_COUNT - 1} />
+      <p className="text-muted">Waiting for {left.length === 1 ? left[0].name : `${left.length} more racers`}…</p>
+      <Standings state={state} meId={me.id} subtitle="Final hurdle in progress" />
+    </div>
   );
 }
 
-function Rematch({ state }: { state: GameStateDTO }) {
+function Final({ state, me, readOnly, host }: { state: GameStateDTO; me: Me; readOnly: boolean; host: boolean }) {
+  const mine = state.racers.find((r) => r.id === me.id);
+  useConfetti(Boolean(mine?.place === 1 && !readOnly));
+  return (
+    <div className="flex flex-col items-center gap-4 p-4">
+      <Logo height={52} />
+      <FinalResults state={state} meId={me.id} />
+      {!readOnly && <Rematch state={state} host={host} />}
+    </div>
+  );
+}
+
+function Rematch({ state, host }: { state: GameStateDTO; host: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  if (!state.nextCode || !state.me) return null;
-  const join = async () => {
+  if (!state.me || (!state.nextCode && !host)) return null;
+  const go = async () => {
     setBusy(true);
     try {
-      await api(`/api/games/${state.nextCode}/join`, { method: "POST", body: { name: state.me!.name, piece: state.me!.piece } });
-      router.push(`/play/${state.nextCode}`);
+      let next = state.nextCode;
+      if (!next) {
+        const r = await api<{ code: string }>(`/api/games/${state.code}/action`, { method: "POST", body: { action: "rematch" } });
+        next = r.code;
+      }
+      await api(`/api/games/${next}/join`, { method: "POST", body: { name: state.me!.name, piece: state.me!.piece } });
+      router.push(`/play/${next}`);
     } catch {
-      router.push(`/join/${state.nextCode}`);
+      setBusy(false);
+      if (state.nextCode) router.push(`/join/${state.nextCode}`);
     }
   };
   return (
-    <button type="button" className="btn btn-primary mt-6 px-8 text-xl" onClick={join} disabled={busy}>
-      Join the rematch →
+    <button type="button" className="btn btn-primary mt-2 px-8 text-xl" onClick={go} disabled={busy}>
+      {state.nextCode ? "Join the rematch →" : "Start a rematch →"}
     </button>
   );
 }

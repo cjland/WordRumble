@@ -18,11 +18,17 @@ const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" 
 export const gamePhase = pgEnum("game_phase", ["LOBBY", "RACING", "FINISHED", "CANCELLED"]);
 export const hurdleStatus = pgEnum("hurdle_status", ["ACTIVE", "SOLVED", "MISSED"]);
 
+export type Scoring = "time" | "tries" | "triesTime";
+
 export type GameSettings = {
   /** Seconds added for each missed hurdle. */
   penaltySeconds: number;
   /** True when the host typed the five words. */
   customWords: boolean;
+  /** How the winner is decided (older games without it are "time"). */
+  scoring?: Scoring;
+  /** For "triesTime": seconds added per try. */
+  secondsPerTry?: number;
 };
 
 export const games = pgTable(
@@ -40,6 +46,12 @@ export const games = pgTable(
     currentHurdle: integer("current_hurdle").notNull().default(0),
     /** When the current hurdle opens (after its countdown). */
     hurdleOpensAt: ts("hurdle_opens_at"),
+    /** Paused by the host: the current hurdle's clock is stopped and guesses are refused. */
+    pausedAt: ts("paused_at"),
+    /** A ready check in progress: "NEXT" (start the next hurdle) or "RESUME" (after a pause). */
+    readyFor: text("ready_for"),
+    /** Identifies the current ready check; players who tapped Ready carry the same token. */
+    readyToken: text("ready_token"),
     /** Set when the host starts a rematch: phones offer a one-tap join. */
     nextCode: text("next_code"),
     version: integer("version").notNull().default(0),
@@ -73,6 +85,8 @@ export const players = pgTable(
     racing: boolean("racing").notNull().default(false),
     isBot: boolean("is_bot").notNull().default(false),
     finishedAt: ts("finished_at"),
+    /** Matches games.ready_token once this player has tapped Ready for the current check. */
+    readyToken: text("ready_token"),
     joinedAt: ts("joined_at").notNull().defaultNow(),
   },
   (t) => [

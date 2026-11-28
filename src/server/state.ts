@@ -5,7 +5,7 @@ import { games, guesses, hurdles, players, type Game, type Guess, type Hurdle, t
 import { displayKey } from "@/lib/crypto";
 import type { GameStateDTO, MeDTO, PublicHurdleDTO, RacerDTO } from "@/lib/dto";
 import { demoToolsEnabled, env } from "@/lib/env";
-import { HURDLE_COUNT, rank, summarize, typedRowsAllowed, type HurdleResult } from "@/lib/rules";
+import { HURDLE_COUNT, rank, summarize, typedRowsAllowed, type HurdleResult, type ScoringRules } from "@/lib/rules";
 
 export type View = "player" | "display" | "host";
 
@@ -13,7 +13,7 @@ function hurdleMs(h: Hurdle): number | null {
   return h.endedAt ? Math.max(0, h.endedAt.getTime() - h.openedAt.getTime()) : null;
 }
 
-export async function buildState(db: DB, game: Game, view: View, me: Player | null): Promise<GameStateDTO> {
+export async function buildState(db: DB, game: Game, view: View, me: Player | null, amHost = view === "host"): Promise<GameStateDTO> {
   const roster = await db.select().from(players).where(eq(players.gameId, game.id)).orderBy(asc(players.joinedAt));
   const active = roster.filter((p) => p.active);
   const hs = game.phase === "LOBBY" ? [] : await db.select().from(hurdles).where(eq(hurdles.gameId, game.id));
@@ -29,7 +29,11 @@ export async function buildState(db: DB, game: Game, view: View, me: Player | nu
   const hurdlesBy = new Map<string, Hurdle[]>();
   for (const h of hs) hurdlesBy.set(h.playerId, [...(hurdlesBy.get(h.playerId) ?? []), h]);
 
-  const penaltyMs = game.settings.penaltySeconds * 1000;
+  const rules: ScoringRules = {
+    scoring: game.settings.scoring ?? "time",
+    secondsPerTry: game.settings.secondsPerTry ?? 10,
+    penaltySeconds: game.settings.penaltySeconds,
+  };
   const racers = active.map((p) => {
     const mine = (hurdlesBy.get(p.id) ?? []).sort((a, b) => a.idx - b.idx);
     const pub: PublicHurdleDTO[] = Array.from({ length: HURDLE_COUNT }, (_, idx) => {
@@ -47,7 +51,7 @@ export async function buildState(db: DB, game: Game, view: View, me: Player | nu
       };
     });
     const results: HurdleResult[] = pub.map((h) => ({ index: h.idx, status: h.status, attempts: h.attempts, ms: h.ms }));
-    const sum = summarize(p.id, p.displayName, results, penaltyMs);
+    const sum = summarize(p.id, p.displayName, results, rules);
     return { p, pub, sum };
   });
 
@@ -70,6 +74,8 @@ export async function buildState(db: DB, game: Game, view: View, me: Player | nu
       missed: sum.missed,
       attempts: sum.attempts,
       totalMs: sum.totalMs,
+      score: sum.score,
+      checkedIn: Boolean(game.readyToken && p.readyToken === game.readyToken),
       hurdles: pub,
     }))
     .sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
@@ -86,8 +92,17 @@ export async function buildState(db: DB, game: Game, view: View, me: Player | nu
     hurdleOpensAt: game.hurdleOpensAt?.toISOString() ?? null,
     finishedAt: game.finishedAt?.toISOString() ?? null,
     penaltySeconds: game.settings.penaltySeconds,
+    scoring: rules.scoring,
+    secondsPerTry: rules.secondsPerTry,
+    paused: Boolean(game.pausedAt),
+    readyFor: (game.readyFor as "NEXT" | "RESUME" | null) ?? null,
+    amHost,
     racers: racerDtos,
     words: over ? game.words.map((w) => w.toUpperCase()) : null,
+    // A hurdle's word is shown to all once every racer is past it.
+    roundWords: game.words.map((w, i) =>
+      over || i < game.currentHurdle || (i === game.currentHurdle && game.readyFor === "NEXT") ? w.toUpperCase() : null,
+    ),
     nextCode: game.nextCode,
   };
 
@@ -96,7 +111,7 @@ export async function buildState(db: DB, game: Game, view: View, me: Player | nu
     if (next) state.nextDisplayKey = displayKey(next.id, env().SESSION_SECRET);
   }
   if (view === "player" && me) state.me = buildMe(game, me, hurdlesBy.get(me.id) ?? [], rowsBy, over);
-  if (view === "host") {
+  if (view === "host" || (view === "player" && amHost)) {
     state.host = {
       displayKey: displayKey(game.id, env().SESSION_SECRET),
       customWords: game.settings.customWords,
@@ -106,8 +121,9 @@ export async function buildState(db: DB, game: Game, view: View, me: Player | nu
   return state;
 }
 
-function buildMe(game: Game, me: Player, mine: Hurdle[], rowsBy: Map<string, Guess[]>, over: boolean): MeDTO & { isBot: boolean } {
+function buildMe(game: Game, me: Player, mine: Hurdle[], rowsBy: Map<string, Guess[]>, over: boolean): MeDTO & { isBot: boolean; checkedIn: boolean } {
   return {
+    checkedIn: Boolean(game.readyToken && me.readyToken === game.readyToken),
     id: me.id,
     isBot: me.isBot,
     name: me.displayName,

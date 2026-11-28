@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import pg from "pg";
 
 const WORDS = ["crane", "light", "proud", "storm", "beach"];
 const SHOTS = process.env.SHOTS_DIR;
@@ -9,6 +10,18 @@ const shot = async (page: Page, name: string) => {
 async function phone(browser: Browser) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   return ctx.newPage();
+}
+
+/** After everyone finishes a hurdle, each phone taps Ready for the next. */
+async function readyUp(...pages: Page[]) {
+  for (const p of pages) await p.getByRole("button", { name: /^Ready for/ }).click();
+}
+
+async function hostSignIn(page: Page) {
+  await page.goto("/host");
+  await page.getByLabel("Host password").fill(process.env.HOST_PASSWORD ?? "local-host-password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Create a New Race" })).toBeVisible();
 }
 
 async function waitForHurdle(page: Page, idx: number) {
@@ -31,13 +44,12 @@ test("host, TV and two phones race through all five hurdles", async ({ browser }
   // Host signs in and creates a race with known words.
   const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const host = await hostCtx.newPage();
-  await host.goto("/host");
-  await host.getByLabel("Host password").fill(process.env.HOST_PASSWORD ?? "local-host-password");
-  await host.getByRole("button", { name: "Sign in" }).click();
-  await host.getByLabel("Title (shown on the TV)").fill("Thanksgiving Rumble");
-  await host.getByLabel("I'll type the 5 words").check();
+  await hostSignIn(host);
+  await host.getByLabel("Race title").fill("Thanksgiving Rumble");
+  await host.getByText("With a TV").click();
+  await host.getByText("I'll type the 5 words").click();
   for (let i = 0; i < 5; i++) await host.getByLabel(`Word ${i + 1}`, { exact: true }).fill(WORDS[i]);
-  await host.getByRole("button", { name: "Create race" }).click();
+  await host.getByRole("button", { name: /Create race/ }).click();
   await expect(host).toHaveURL(/\/host\/[A-Z0-9]{6}$/);
   const code = host.url().split("/").pop()!;
 
@@ -84,9 +96,19 @@ test("host, TV and two phones race through all five hurdles", async ({ browser }
   await expect(ann.getByText("5 tries left")).toBeVisible();
   await shot(ann, "phone-board");
   await typeWord(ann, "crane", true);
-  await typeWord(bob, "crane");
   await expect(ann.getByText("Hurdle cleared! 🎉")).toBeVisible();
-  await shot(ann, "phone-cleared");
+  await expect(ann.getByText("Waiting for Bob…")).toBeVisible();
+  await shot(ann, "phone-waiting");
+  await typeWord(bob, "crane");
+  // Everyone's done: place, tries and time, standings, and a Ready button.
+  await expect(ann.getByRole("button", { name: "Ready for hurdle 2!" })).toBeVisible();
+  await expect(ann.getByText("Who's Winning?")).toBeVisible();
+  await shot(ann, "phone-round-done");
+  await shot(tv, "tv-standings");
+  await readyUp(ann);
+  await expect(ann.getByText("✓ You're ready")).toBeVisible();
+  await expect(ann.getByText("Waiting for Bob", { exact: true })).toBeVisible();
+  await readyUp(bob);
 
   // Hurdle 2: CRANE is already row 1. Ann solves; Bob misses (5 typed rows).
   await waitForHurdle(ann, 1);
@@ -99,8 +121,9 @@ test("host, TV and two phones race through all five hurdles", async ({ browser }
     await bob.waitForTimeout(250);
   }
   await expect(bob.getByText("Knocked it over!")).toBeVisible();
-  await expect(bob.getByText("LIGHT", { exact: true })).toBeVisible();
+  await expect(bob.getByText("LIGHT", { exact: true }).first()).toBeVisible();
   await shot(bob, "phone-missed");
+  await readyUp(ann, bob);
 
   // Hurdles 3-4 for both.
   for (const idx of [2, 3]) {
@@ -108,6 +131,7 @@ test("host, TV and two phones race through all five hurdles", async ({ browser }
       await waitForHurdle(p, idx);
       await typeWord(p, WORDS[idx]);
     }
+    await readyUp(ann, bob);
   }
   await shot(tv, "tv-race");
   await shot(host, "host-race");
@@ -118,15 +142,15 @@ test("host, TV and two phones race through all five hurdles", async ({ browser }
   await shot(ann, "phone-final");
   await typeWord(ann, "beach");
   await expect(ann.getByText("Finished! 🏁")).toBeVisible();
-  await expect(ann.getByText("Waiting for 1 more racer…")).toBeVisible();
+  await expect(ann.getByText("Waiting for Bob…")).toBeVisible();
   await shot(ann, "phone-finished-waiting");
 
   await waitForHurdle(bob, 4);
   await typeWord(bob, "beach");
 
   // Everyone done: results everywhere, words revealed, Ann first (Bob had a penalty).
-  await expect(tv.getByText("🏁 Final results")).toBeVisible();
-  await expect(ann.getByText("You won! 🏆")).toBeVisible();
+  await expect(tv.getByText("Ann wins!")).toBeVisible();
+  await expect(ann.getByText("You Won!")).toBeVisible();
   await expect(tv.getByText("BEACH").first()).toBeVisible();
   const firstRow = tv.locator("tbody tr").first();
   await expect(firstRow).toContainText("Ann");
@@ -146,28 +170,26 @@ test("host, TV and two phones race through all five hurdles", async ({ browser }
 });
 
 test("demo bots race on their own", async ({ browser }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(480_000);
   const host = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
-  await host.goto("/host");
-  await host.getByLabel("Host password").fill(process.env.HOST_PASSWORD ?? "local-host-password");
-  await host.getByRole("button", { name: "Sign in" }).click();
-  await host.getByRole("button", { name: "Create race" }).click();
+  await hostSignIn(host);
+  await host.getByText("With a TV").click();
+  await host.getByRole("button", { name: /Create race/ }).click();
   await host.getByRole("button", { name: /Add 3 demo players/ }).click();
   await expect(host.getByText("3 of 3 ready")).toBeVisible();
   await host.getByRole("button", { name: /Start the race/ }).click();
   await expect(host.getByRole("table", { name: "Race standings" })).toBeVisible();
-  await expect(host.getByText("Final results")).toBeVisible({ timeout: 220_000 });
+  await expect(host.getByText(/wins!/)).toBeVisible({ timeout: 460_000 });
   await expect(host.locator("tbody tr")).toHaveCount(3);
 });
 
 test("host can watch each demo player's phone, but not real players", async ({ browser }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(480_000);
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const host = await ctx.newPage();
-  await host.goto("/host");
-  await host.getByLabel("Host password").fill(process.env.HOST_PASSWORD ?? "local-host-password");
-  await host.getByRole("button", { name: "Sign in" }).click();
-  await host.getByRole("button", { name: "Create race" }).click();
+  await hostSignIn(host);
+  await host.getByText("With a TV").click();
+  await host.getByRole("button", { name: /Create race/ }).click();
   await expect(host).toHaveURL(/\/host\/[A-Z0-9]{6}$/);
   const code = host.url().split("/").pop()!;
 
@@ -201,4 +223,79 @@ test("host can watch each demo player's phone, but not real players", async ({ b
   await expect(first.locator(".tile[data-mark]").first()).toBeVisible({ timeout: 40_000 });
   await expect(first.getByRole("button", { name: "Enter" })).toBeDisabled();
   if (process.env.SHOTS_DIR) await watch.screenshot({ path: `${process.env.SHOTS_DIR}/watch-bots.png` });
+});
+
+/** Test-only: read a race's secret words straight from the test database. */
+async function wordsFor(code: string): Promise<string[]> {
+  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+  try {
+    const r = await pool.query<{ words: string[] }>("select words from games where code = $1", [code]);
+    return r.rows[0].words;
+  } finally {
+    await pool.end();
+  }
+}
+
+test("just phones: host plays on their phone, pauses and continues; BLANK key places letters", async ({ browser }) => {
+  // Host's phone: sign in, create a "just phones" race scored by fewest tries, join as a player.
+  const hostPhone = await phone(browser);
+  await hostSignIn(hostPhone);
+  await hostPhone.getByText("Just phones").click();
+  await hostPhone.getByText("Fewest tries").click();
+  await hostPhone.getByRole("button", { name: /Create race/ }).click();
+  await expect(hostPhone).toHaveURL(/\/join\/[A-Z0-9]{6}$/);
+  const code = hostPhone.url().split("/").pop()!;
+  const words = await wordsFor(code);
+  await hostPhone.getByLabel("Your name").fill("Mom");
+  await hostPhone.getByRole("button", { name: "Join the race" }).click();
+  await expect(hostPhone.getByText("Scan to join")).toBeVisible();
+  await shot(hostPhone, "phone-host-lobby");
+
+  const kid = await phone(browser);
+  await kid.goto(`/join/${code}`);
+  await kid.getByLabel("Your name").fill("Kid");
+  await kid.getByRole("button", { name: "Join the race" }).click();
+  await kid.getByRole("button", { name: "I'm ready!" }).click();
+  await hostPhone.getByRole("button", { name: "I'm ready!" }).click();
+  await hostPhone.getByRole("button", { name: /Start the race \(2 ready\)/ }).click();
+  await waitForHurdle(kid, 0);
+  await waitForHurdle(hostPhone, 0);
+
+  // No running timers on screen.
+  await expect(kid.getByText(/⏱|Σ/)).toHaveCount(0);
+
+  // BLANK key: "c", BLANK, "a" leaves square 2 empty; Enter refuses an unfinished word.
+  await kid.getByRole("button", { name: "c", exact: true }).click();
+  await kid.getByRole("button", { name: /Blank/ }).click();
+  await kid.getByRole("button", { name: "a", exact: true }).click();
+  await kid.getByRole("button", { name: "Enter" }).click();
+  await expect(kid.getByText("Fill in all 5 letters")).toBeVisible();
+  // Tap the empty square and fill it, then finish the word.
+  await kid.getByRole("gridcell", { name: "empty" }).first().click();
+  await kid.getByRole("button", { name: "r", exact: true }).click();
+  await kid.keyboard.press("ArrowRight");
+  await kid.keyboard.type("ne");
+  await expect(kid.getByRole("row").first()).toContainText("CRANE");
+  await shot(kid, "phone-blank-key");
+
+  // Host pauses from their phone; both boards lock.
+  await hostPhone.getByRole("button", { name: /Pause/ }).click();
+  await expect(kid.getByRole("heading", { name: "Paused" })).toBeVisible();
+  await expect(hostPhone.getByRole("heading", { name: "Paused" })).toBeVisible();
+  await shot(kid, "phone-paused");
+  await hostPhone.getByRole("button", { name: /Continue/ }).click();
+  await kid.getByRole("button", { name: "Ready to continue!" }).click();
+  await hostPhone.getByRole("button", { name: "Ready to continue!" }).click();
+  await waitForHurdle(kid, 0);
+  await waitForHurdle(hostPhone, 0);
+
+  // Kid solves first try; Mom needs two (a wrong word first).
+  await typeWord(kid, words[0]);
+  await typeWord(hostPhone, words[0] === "slate" ? "crane" : "slate");
+  await expect(hostPhone.getByText("5 tries left")).toBeVisible();
+  await typeWord(hostPhone, words[0]);
+  await expect(kid.getByRole("button", { name: "Ready for hurdle 2!" })).toBeVisible();
+  // Kid is 1st on this hurdle (fewest tries).
+  await expect(kid.getByText("1st").first()).toBeVisible();
+  await shot(kid, "phone-round-done-tries");
 });

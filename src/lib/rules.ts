@@ -5,8 +5,17 @@ export const ROWS = 6;
 export const WORD_LENGTH = 5;
 /** Countdown before the race starts (everyone starts at the same server time). */
 export const COUNTDOWN_MS = 5000;
-/** Countdown before each later hurdle, once everyone has finished the one before (not timed). */
-export const NEXT_HURDLE_COUNTDOWN_MS = 5000;
+/** Countdown before each later hurdle once everyone is ready, and after a pause (not timed). */
+export const NEXT_HURDLE_COUNTDOWN_MS = 3000;
+
+export type Scoring = "time" | "tries" | "triesTime";
+export type ScoringRules = { scoring: Scoring; secondsPerTry: number; penaltySeconds: number };
+
+export const SCORING_LABEL: Record<Scoring, string> = {
+  time: "Fastest time",
+  tries: "Fewest tries",
+  triesTime: "Tries + time",
+};
 
 /** G = right spot, Y = in the word elsewhere, B = not in the word (or no more copies). */
 export type Mark = "G" | "Y" | "B";
@@ -67,46 +76,59 @@ export type RacerSummary = {
   hurdlesDone: number;
   missed: number;
   attempts: number;
-  /** Hurdle time + penalties for finished hurdles. */
+  /** Hurdle times + miss penalties for finished hurdles. */
   totalMs: number;
+  /** What the race is decided on (lower is better): ms for time modes, tries for "tries". */
+  score: number;
   finished: boolean;
 };
 
-export function summarize(
-  id: string,
-  name: string,
-  hurdles: HurdleResult[],
-  penaltyMs: number,
-): RacerSummary {
+/** Primary score for one result (lower wins). Time modes are in ms; "tries" is a try count. */
+export function scoreFor(rules: ScoringRules, ms: number, attempts: number, missed: number): number {
+  const timeMs = ms + missed * rules.penaltySeconds * 1000;
+  if (rules.scoring === "tries") return attempts;
+  if (rules.scoring === "triesTime") return timeMs + attempts * rules.secondsPerTry * 1000;
+  return timeMs;
+}
+
+export function summarize(id: string, name: string, hurdles: HurdleResult[], rules: ScoringRules): RacerSummary {
   let done = 0;
   let missed = 0;
   let attempts = 0;
-  let total = 0;
+  let ms = 0;
   for (const h of hurdles) {
     if (h.status === "SOLVED" || h.status === "MISSED") {
       done++;
       attempts += h.attempts;
-      total += h.ms ?? 0;
-      if (h.status === "MISSED") {
-        missed++;
-        total += penaltyMs;
-      }
+      ms += h.ms ?? 0;
+      if (h.status === "MISSED") missed++;
     }
   }
-  return { id, name, hurdlesDone: done, missed, attempts, totalMs: total, finished: done === HURDLE_COUNT };
+  const totalMs = ms + missed * rules.penaltySeconds * 1000;
+  return {
+    id,
+    name,
+    hurdlesDone: done,
+    missed,
+    attempts,
+    totalMs,
+    score: scoreFor(rules, ms, attempts, missed),
+    finished: done === HURDLE_COUNT,
+  };
 }
 
 /**
- * Finished racers first by total time, then fewer attempts, then name. Unfinished racers after,
- * by hurdles done (more is better), then time so far. Ties on time and attempts share a place.
+ * Finished racers first, then by hurdles done (more is better), then by score (lower is better).
+ * Ties on score break on tries (time modes) or time ("tries"); exact ties share a place.
  */
 export function rank<T extends RacerSummary>(racers: T[]): (T & { place: number })[] {
+  const tieBreak = (r: T) => (r.score === r.attempts ? r.totalMs : r.attempts);
   const sorted = [...racers].sort(
     (a, b) =>
       Number(b.finished) - Number(a.finished) ||
       b.hurdlesDone - a.hurdlesDone ||
-      a.totalMs - b.totalMs ||
-      a.attempts - b.attempts ||
+      a.score - b.score ||
+      tieBreak(a) - tieBreak(b) ||
       a.name.localeCompare(b.name),
   );
   const out: (T & { place: number })[] = [];
@@ -116,11 +138,16 @@ export function rank<T extends RacerSummary>(racers: T[]): (T & { place: number 
       prev &&
       prev.finished === r.finished &&
       prev.hurdlesDone === r.hurdlesDone &&
-      prev.totalMs === r.totalMs &&
-      prev.attempts === r.attempts;
+      prev.score === r.score &&
+      tieBreak(prev) === tieBreak(r);
     out.push({ ...r, place: tie ? prev.place : i + 1 });
   });
   return out;
+}
+
+/** Shows a score the way the scoring mode reads: "2:31.0" or "14 tries". */
+export function formatScore(scoring: Scoring, score: number): string {
+  return scoring === "tries" ? `${score} ${score === 1 ? "try" : "tries"}` : formatMs(score);
 }
 
 export function formatMs(ms: number): string {
@@ -128,11 +155,33 @@ export function formatMs(ms: number): string {
   const m = Math.floor(totalSec / 60);
   const s = totalSec % 60;
   const tenths = Math.floor((Math.max(0, ms) % 1000) / 100);
-  return m > 0 ? `${m}:${String(s).padStart(2, "0")}` : `${s}.${tenths}s`;
+  return m > 0 ? `${m}:${String(s).padStart(2, "0")}.${tenths}` : `${s}.${tenths}s`;
 }
 
 export function ordinal(n: number): string {
   const s = ["th", "st", "nd", "rd"];
   const v = n % 100;
   return n + (s[(v - 20) % 10] || s[v] || s[0]);
+}
+
+/** Places on a single hurdle using the same scoring (misses and unfinished last). */
+export function roundPlaces(
+  racers: { id: string; name: string; hurdles: { status: string; ms: number | null; attempts: number }[] }[],
+  idx: number,
+  rules: ScoringRules,
+): Map<string, number> {
+  const done = racers
+    .map((r) => ({ r, h: r.hurdles[idx] }))
+    .filter((x) => x.h && (x.h.status === "SOLVED" || x.h.status === "MISSED"))
+    .map((x) => ({
+      id: x.r.id,
+      name: x.r.name,
+      hurdlesDone: 1,
+      missed: x.h.status === "MISSED" ? 1 : 0,
+      attempts: x.h.attempts,
+      totalMs: (x.h.ms ?? 0) + (x.h.status === "MISSED" ? rules.penaltySeconds * 1000 : 0),
+      score: scoreFor(rules, x.h.ms ?? 0, x.h.attempts, x.h.status === "MISSED" ? 1 : 0),
+      finished: true,
+    }));
+  return new Map(rank(done).map((r) => [r.id, r.place]));
 }

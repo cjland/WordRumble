@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
-import { Logo, Piece, QR, RaceBoard, ResultsTable, hurdleName, stillGoing } from "@/components/ui";
+import { FinalResults } from "@/components/FinalResults";
+import { Standings } from "@/components/Standings";
+import { Logo, Piece, QR, RaceBoard, hurdleName, stillGoing } from "@/components/ui";
 import { useGameState, useServerNow } from "@/hooks/useGameState";
 import { api, ApiClientError, joinUrlFor, prettyUrl } from "@/lib/client/api";
 import type { GameStateDTO } from "@/lib/dto";
@@ -54,7 +56,7 @@ export default function HostConsole() {
     <main className="stage mx-auto flex min-h-dvh max-w-5xl flex-col gap-5 px-4 py-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link href="/host">
-          <Logo className="text-2xl" />
+          <Logo height={50} />
         </Link>
         <div className="text-muted">
           {state.title} · <span className="font-mono font-bold text-white">{state.code}</span>
@@ -122,8 +124,12 @@ export default function HostConsole() {
 
       {state.phase === "RACING" && (
         <div className="flex flex-col gap-4">
-          <HurdleStatus state={state} now={now} busy={busy} onEnd={() => act({ action: "endHurdle" })} />
-          <RaceBoard racers={state.racers} now={now} />
+          <HurdleStatus state={state} now={now} busy={busy} act={act} />
+          {state.readyFor === "NEXT" ? (
+            <Standings state={state} subtitle={`After hurdle ${state.currentHurdle + 1} of 5`} />
+          ) : (
+            <RaceBoard racers={state.racers} now={now} scoring={state.scoring} />
+          )}
           <button
             className="btn btn-danger self-start"
             disabled={busy}
@@ -136,10 +142,7 @@ export default function HostConsole() {
 
       {state.phase === "FINISHED" && (
         <div className="flex flex-col gap-4">
-          <h2 className="font-display text-3xl">Final results</h2>
-          <div className="panel p-4">
-            <ResultsTable racers={state.racers} words={state.words} />
-          </div>
+          <FinalResults state={state} />
           <button
             className="btn btn-primary self-start text-xl"
             disabled={busy}
@@ -157,11 +160,54 @@ export default function HostConsole() {
   );
 }
 
-function HurdleStatus({ state, now, busy, onEnd }: { state: GameStateDTO; now: number; busy: boolean; onEnd: () => void }) {
+function HurdleStatus({
+  state,
+  now,
+  busy,
+  act,
+}: {
+  state: GameStateDTO;
+  now: number;
+  busy: boolean;
+  act: (body: Record<string, unknown>) => Promise<unknown>;
+}) {
   const idx = state.currentHurdle;
   const opensAt = state.hurdleOpensAt ? new Date(state.hurdleOpensAt).getTime() : 0;
   const waiting = stillGoing(state.racers, idx);
   const total = state.racers.filter((r) => r.racing).length;
+  const notReady = state.racers.filter((r) => r.racing && !r.finished && !r.checkedIn);
+
+  if (state.readyFor) {
+    return (
+      <div className="panel flex flex-wrap items-center gap-3 px-4 py-3">
+        <div className="flex-1 text-lg">
+          {state.readyFor === "NEXT" ? (
+            <>
+              <b>Everyone finished {hurdleName(idx).toLowerCase()}.</b> Waiting for Ready:
+            </>
+          ) : (
+            <b>Continuing after the pause. Waiting for Ready:</b>
+          )}{" "}
+          <span className="text-muted">{notReady.length ? notReady.map((r) => r.name).join(", ") : "everyone's ready"}</span>
+        </div>
+        <button className="btn btn-primary text-base" disabled={busy} onClick={() => act({ action: "proceed" })}>
+          ▶ Start now
+        </button>
+      </div>
+    );
+  }
+  if (state.paused) {
+    return (
+      <div className="panel flex flex-wrap items-center gap-3 px-4 py-3">
+        <div className="flex-1 text-lg">
+          ⏸ <b>Paused.</b> <span className="text-muted">The clock is stopped and boards are locked.</span>
+        </div>
+        <button className="btn btn-go text-base" disabled={busy} onClick={() => act({ action: "resume" })}>
+          ▶ Continue (everyone taps Ready)
+        </button>
+      </div>
+    );
+  }
   if (now < opensAt) {
     return (
       <div className="panel px-4 py-3 text-lg">
@@ -173,13 +219,11 @@ function HurdleStatus({ state, now, busy, onEnd }: { state: GameStateDTO; now: n
     <div className="panel flex flex-wrap items-center gap-3 px-4 py-3">
       <div className="flex-1 text-lg">
         <b>{hurdleName(idx)}</b> of 5 · {total - waiting.length} of {total} done
-        {waiting.length > 0 && (
-          <span className="text-muted">
-            {" "}
-            · waiting for {waiting.map((r) => r.name).join(", ")}
-          </span>
-        )}
+        {waiting.length > 0 && <span className="text-muted"> · waiting for {waiting.map((r) => r.name).join(", ")}</span>}
       </div>
+      <button className="btn btn-ghost text-base" disabled={busy} onClick={() => act({ action: "pause" })}>
+        ⏸ Pause
+      </button>
       {waiting.length > 0 && (
         <button
           className="btn btn-danger text-base"
@@ -187,7 +231,7 @@ function HurdleStatus({ state, now, busy, onEnd }: { state: GameStateDTO; now: n
           onClick={() =>
             confirm(
               `End ${hurdleName(idx).toLowerCase()} now? ${waiting.map((r) => r.name).join(", ")} will count it as missed (+${state.penaltySeconds}s) and everyone moves on.`,
-            ) && onEnd()
+            ) && act({ action: "endHurdle" })
           }
         >
           End this hurdle

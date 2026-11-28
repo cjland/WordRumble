@@ -48,5 +48,6 @@ export const GET = route<Ctx>(async (req, ctx, db) => {
     game = await findGame(db, code);
     if (player) [player] = await db.select().from(players).where(eq(players.id, player.id));
   }
-  return json(await buildState(db, game, view === "bot" ? "player" : view, player));
+  const amHost = view === "host" || (view === "player" && (await isHost(db, req)));
+  return json(await buildState(db, game, view === "bot" ? "player" : view, player, amHost));
 });

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ApiError } from "@/lib/errors";
 import { requireHost } from "@/server/auth";
 import { demoToolsEnabled } from "@/lib/env";
-import { addDemoBots, createRematch, endHurdle, endRace, findGame, removePlayer, startRace } from "@/server/engine";
+import { addDemoBots, createRematch, endHurdle, endRace, pauseRace, proceedNow, resumeRace, findGame, removePlayer, startRace } from "@/server/engine";
 import { json, normalizeCode, readJson, route } from "@/server/http";
 
 type Ctx = { params: Promise<{ code: string }> };
@@ -10,6 +10,9 @@ const body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("start"), allowUnready: z.boolean().default(false) }),
   z.object({ action: z.literal("end") }),
   z.object({ action: z.literal("endHurdle") }),
+  z.object({ action: z.literal("pause") }),
+  z.object({ action: z.literal("resume") }),
+  z.object({ action: z.literal("proceed") }),
   z.object({ action: z.literal("rematch") }),
   z.object({ action: z.literal("demo") }),
   z.object({ action: z.literal("remove"), playerId: z.string().uuid() }),
@@ -25,6 +28,15 @@ export const POST = route<Ctx>(async (req, ctx, db) => {
       return json({ ok: true });
     case "end":
       await endRace(db, game.id);
+      return json({ ok: true });
+    case "pause":
+      await pauseRace(db, game.id);
+      return json({ ok: true });
+    case "resume":
+      await resumeRace(db, game.id);
+      return json({ ok: true });
+    case "proceed":
+      await proceedNow(db, game.id);
       return json({ ok: true });
     case "endHurdle":
       await endHurdle(db, game.id);

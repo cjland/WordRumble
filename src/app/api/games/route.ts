@@ -8,13 +8,21 @@ const body = z.object({
   title: z.string().max(60).optional(),
   penaltySeconds: z.number().int().min(0).max(300).default(60),
   words: z.array(z.string().max(10)).max(5).nullish(),
+  scoring: z.enum(["time", "tries", "triesTime"]).default("time"),
+  secondsPerTry: z.number().int().min(1).max(120).default(10),
 });
 
 export const POST = route(async (req, _ctx, db) => {
   await requireHost(db, req);
   const input = await readJson(req, body);
   const title = cleanText(input.title ?? "", 60) || "Word Rumble";
-  const game = await createGame(db, { title, penaltySeconds: input.penaltySeconds, words: input.words ?? null });
+  const game = await createGame(db, {
+    title,
+    penaltySeconds: input.penaltySeconds,
+    words: input.words ?? null,
+    scoring: input.scoring,
+    secondsPerTry: input.secondsPerTry,
+  });
   return json({ code: game.code }, { status: 201 });
 });
 

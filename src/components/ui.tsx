@@ -1,60 +1,140 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import QRCode from "qrcode";
 import type { HurdleStatus, PublicHurdleDTO, RacerDTO } from "@/lib/dto";
 import { pieceEmoji } from "@/lib/pieces";
-import { HURDLE_COUNT, formatMs, ordinal } from "@/lib/rules";
+import { HURDLE_COUNT, formatMs, formatScore, ordinal, type Scoring } from "@/lib/rules";
 
 /* ---------- Hurdle icons ---------- */
 
-const STATUS_COLOR: Record<HurdleStatus, string> = {
-  PENDING: "#6d7599",
-  ACTIVE: "#f4c14f",
-  SOLVED: "#2ea865",
-  MISSED: "#e05a6a",
+type Palette = { bar: string; stripe: string; badge: string; badgeText: string; badgeEdge: string; glow?: string };
+
+const PALETTES: Record<HurdleStatus, Palette> = {
+  PENDING: { bar: "#cfd8ee", stripe: "#8f9cc2", badge: "#1d2847", badgeText: "#ffffff", badgeEdge: "#8f9cc2" },
+  ACTIVE: { bar: "#f7b928", stripe: "#fff4d6", badge: "#f7b928", badgeText: "#1b1300", badgeEdge: "#fff0b8", glow: "#39e36b" },
+  SOLVED: { bar: "#2fbf6c", stripe: "#a6f0c4", badge: "#2fbf6c", badgeText: "#06210f", badgeEdge: "#a6f0c4" },
+  MISSED: { bar: "#e2566a", stripe: "#ffc2ca", badge: "#e2566a", badgeText: "#2a060c", badgeEdge: "#ffc2ca" },
 };
 
-/** A track hurdle (or a chequered flag for the final one), coloured by status. */
-export function HurdleIcon({ status, final, size = 36, label }: { status: HurdleStatus; final?: boolean; size?: number; label?: string }) {
-  const c = STATUS_COLOR[status];
+/**
+ * A glossy track hurdle with its number on a badge (the final one has a chequered bar, laurels and
+ * a finish-line floor). Colour shows the state, and the number + label keep it readable without colour.
+ */
+export function HurdleIcon({
+  status,
+  final,
+  size = 36,
+  label,
+  number,
+}: {
+  status: HurdleStatus;
+  final?: boolean;
+  size?: number;
+  label?: string;
+  number?: number;
+}) {
+  const uid = useId().replace(/:/g, "");
+  const c = PALETTES[status];
+  const knocked = status === "MISSED";
+  const w = size * 1.25;
   return (
     <svg
-      width={size}
+      width={w}
       height={size}
-      viewBox="0 0 40 40"
+      viewBox="0 0 125 100"
       role="img"
       aria-label={label}
+      style={c.glow ? { filter: `drop-shadow(0 0 ${Math.max(2, size / 12)}px ${c.glow})` } : undefined}
       className={status === "ACTIVE" ? "pulse" : undefined}
     >
+      <defs>
+        <linearGradient id={`post${uid}`} x1="0" x2="1">
+          <stop offset="0" stopColor="#9aa9d0" />
+          <stop offset="0.5" stopColor="#7384b3" />
+          <stop offset="1" stopColor="#53628f" />
+        </linearGradient>
+        <linearGradient id={`shine${uid}`} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor="#ffffff" stopOpacity="0.45" />
+          <stop offset="0.5" stopColor="#ffffff" stopOpacity="0" />
+        </linearGradient>
+        <clipPath id={`bar${uid}`}>
+          <rect x="16" y="30" width="93" height="18" rx="4" />
+        </clipPath>
+        <pattern id={`chk${uid}`} width="12" height="12" patternUnits="userSpaceOnUse">
+          <rect width="12" height="12" fill="#e9eefb" />
+          <rect width="6" height="6" fill="#1b2340" />
+          <rect x="6" y="6" width="6" height="6" fill="#1b2340" />
+        </pattern>
+      </defs>
+
+      {/* floor: shadow, or a chequered finish line on the final hurdle */}
       {final ? (
-        <g>
-          <rect x="7" y="4" width="3" height="33" rx="1.5" fill={c} />
-          <g transform="translate(10 5)">
-            {[0, 1, 2, 3].map((r) =>
-              [0, 1, 2, 3, 4].map((col) => (
-                <rect
-                  key={`${r}-${col}`}
-                  x={col * 5}
-                  y={r * 4.5}
-                  width="5"
-                  height="4.5"
-                  fill={(r + col) % 2 === 0 ? c : "transparent"}
-                  stroke={c}
-                  strokeWidth="0.6"
-                />
-              )),
-            )}
-          </g>
-        </g>
+        <polygon points="14,92 111,92 120,99 5,99" fill={`url(#chk${uid})`} opacity="0.85" />
       ) : (
-        <g fill="none" stroke={c} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="5" y="9" width="30" height="8" rx="2" fill={status === "PENDING" ? "none" : c} />
-          <path d="M10 17 V33 M30 17 V33 M6 33 H14 M26 33 H34" />
+        <ellipse cx="62" cy="94" rx="50" ry="5" fill="#000" opacity="0.35" />
+      )}
+
+      {/* posts and feet */}
+      {status === "ACTIVE" && (
+        <g fill="none" stroke={c.glow} strokeWidth="5" opacity="0.9">
+          <rect x="17" y="32" width="10" height="56" rx="5" />
+          <rect x="98" y="32" width="10" height="56" rx="5" />
+          <rect x="4" y="82" width="32" height="12" rx="6" />
+          <rect x="89" y="82" width="32" height="12" rx="6" />
         </g>
       )}
-      {status === "SOLVED" && !final && <path d="M14 13 l4 3 l8 -7" stroke="#0d1f15" strokeWidth="2.6" fill="none" strokeLinecap="round" />}
-      {status === "MISSED" && !final && <path d="M15 10 l10 6 M25 10 l-10 6" stroke="#2a0d12" strokeWidth="2.6" strokeLinecap="round" />}
+      <rect x="17" y="32" width="10" height="56" rx="5" fill={`url(#post${uid})`} />
+      <rect x="98" y="32" width="10" height="56" rx="5" fill={`url(#post${uid})`} />
+      <rect x="4" y="82" width="32" height="12" rx="6" fill={`url(#post${uid})`} />
+      <rect x="89" y="82" width="32" height="12" rx="6" fill={`url(#post${uid})`} />
+
+      {/* the bar (tipped over when missed) */}
+      <g transform={knocked ? "rotate(14 62 39) translate(0 6)" : undefined}>
+        <g clipPath={`url(#bar${uid})`}>
+          {final ? (
+            <rect x="16" y="30" width="93" height="18" fill={`url(#chk${uid})`} />
+          ) : (
+            <>
+              <rect x="16" y="30" width="93" height="18" fill={c.bar} />
+              {[0, 1, 2, 3, 4, 5, 6].map((k) => (
+                <polygon key={k} points={`${20 + k * 15},48 ${28 + k * 15},48 ${40 + k * 15},30 ${32 + k * 15},30`} fill={c.stripe} />
+              ))}
+            </>
+          )}
+          <rect x="16" y="30" width="93" height="18" fill={`url(#shine${uid})`} />
+        </g>
+        <rect x="16" y="30" width="93" height="18" rx="4" fill="none" stroke="#0b1028" strokeOpacity="0.55" strokeWidth="2" />
+        {final && status !== "PENDING" && (
+          <rect x="16" y="30" width="93" height="18" rx="4" fill={c.bar} opacity="0.35" />
+        )}
+      </g>
+
+      {/* laurels on the final hurdle */}
+      {final && (
+        <g fill="#f2b631">
+          {[0, 1, 2, 3].map((k) => (
+            <g key={k}>
+              <ellipse cx={34 - k * 4} cy={22 - k * 5} rx="4" ry="2.2" transform={`rotate(${-40 - k * 10} ${34 - k * 4} ${22 - k * 5})`} />
+              <ellipse cx={91 + k * 4} cy={22 - k * 5} rx="4" ry="2.2" transform={`rotate(${40 + k * 10} ${91 + k * 4} ${22 - k * 5})`} />
+            </g>
+          ))}
+        </g>
+      )}
+
+      {/* number badge */}
+      <rect x="44" y="3" width="37" height="26" rx="8" fill={c.badge} stroke={c.badgeEdge} strokeWidth="2.5" />
+      <text
+        x="62.5"
+        y="23.5"
+        textAnchor="middle"
+        fontFamily="Fredoka Variable, Fredoka, ui-rounded, system-ui, sans-serif"
+        fontWeight="700"
+        fontSize="21"
+        fill={c.badgeText}
+      >
+        {status === "SOLVED" ? "✓" : status === "MISSED" ? "✗" : (number ?? "")}
+      </text>
     </svg>
   );
 }
@@ -63,10 +143,10 @@ const STATUS_WORD: Record<HurdleStatus, string> = { PENDING: "not started", ACTI
 
 export function HurdleTrack({ statuses, size = 36, current }: { statuses: HurdleStatus[]; size?: number; current?: number }) {
   return (
-    <div className="flex items-end justify-center gap-2" aria-label="Hurdles">
+    <div className="flex items-end justify-center gap-0.5" aria-label="Hurdles">
       {statuses.map((s, i) => (
-        <div key={i} className={`rounded-lg p-0.5 ${current === i ? "bg-white/10" : ""}`}>
-          <HurdleIcon status={s} final={i === HURDLE_COUNT - 1} size={size} label={`Hurdle ${i + 1}: ${STATUS_WORD[s]}`} />
+        <div key={i} className={`rounded-lg p-0.5 ${current === i && s !== "ACTIVE" ? "bg-white/10" : ""}`}>
+          <HurdleIcon status={s} final={i === HURDLE_COUNT - 1} size={size} number={i + 1} label={`Hurdle ${i + 1}: ${STATUS_WORD[s]}`} />
         </div>
       ))}
     </div>
@@ -83,7 +163,10 @@ export function TileRow({
   shake,
   win,
   size,
+  cursor,
+  onTap,
 }: {
+  /** Use " " for an empty square. */
   letters: string;
   pattern?: string;
   prefilled?: boolean;
@@ -91,17 +174,23 @@ export function TileRow({
   shake?: boolean;
   win?: boolean;
   size: number | string;
+  /** The square being typed into (current row only). */
+  cursor?: number;
+  /** Tap a square to move the cursor there. */
+  onTap?: (i: number) => void;
 }) {
   const font = typeof size === "number" ? size * 0.55 : `calc(${size} * 0.55)`;
   return (
     <div className={`row flex gap-[6px] ${shake ? "shake" : ""} ${win ? "win" : ""}`} role="row">
       {Array.from({ length: 5 }, (_, i) => {
-        const ch = letters[i] ?? "";
+        const ch = (letters[i] ?? "").trim();
         const mark = pattern?.[i];
+        const isCursor = cursor === i;
         return (
           <div
             key={i}
             role="gridcell"
+            onClick={onTap ? () => onTap(i) : undefined}
             aria-label={ch ? `${ch}${mark ? ` ${mark === "G" ? "correct" : mark === "Y" ? "wrong spot" : "not in word"}` : ""}` : "empty"}
             className={`tile ${flip && mark ? "flip" : ""}`}
             data-filled={ch && !mark ? "true" : undefined}
@@ -111,6 +200,8 @@ export function TileRow({
               width: size,
               fontSize: font,
               animationDelay: flip && mark ? `${i * 90}ms` : win ? `${i * 80}ms` : undefined,
+              cursor: onTap ? "pointer" : undefined,
+              ...(isCursor ? { borderColor: "var(--accent)", boxShadow: "0 0 0 2px rgba(244,193,79,0.45)" } : {}),
             }}
           >
             {ch}
@@ -167,14 +258,24 @@ export function QR({ url, size = 220 }: { url: string; size?: number }) {
   );
 }
 
-export function Logo({ className = "" }: { className?: string }) {
+/**
+ * The Word Rumble logo from the brand artwork. "full" has the letter tiles above the wordmark
+ * (landing page, TV lobby); "mark" is just the wordmark for headers.
+ */
+export function Logo({ variant = "mark", height = 40, className = "" }: { variant?: "full" | "mark"; height?: number; className?: string }) {
+  const src = variant === "full" ? "/brand/word-rumble-logo.webp" : "/brand/word-rumble-wordmark.webp";
+  const ratio = variant === "full" ? 900 / 635 : 700 / 336;
   return (
-    <div className={`font-display flex items-center gap-2 font-bold ${className}`}>
-      <HurdleIcon status="ACTIVE" size={34} />
-      <span>
-        Word <span className="text-accent">Rumble</span>
-      </span>
-    </div>
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt="Word Rumble"
+      width={Math.round(height * ratio)}
+      height={height}
+      className={`select-none ${className}`}
+      style={{ height, width: "auto" }}
+      draggable={false}
+    />
   );
 }
 
@@ -196,28 +297,19 @@ export function placeBadge(place: number | null) {
   return place === 1 ? "🥇" : place === 2 ? "🥈" : place === 3 ? "🥉" : ordinal(place);
 }
 
-/** Running time for a racer, including the hurdle they're on now. */
-export function liveTotal(r: RacerDTO, now: number): number {
-  let total = r.totalMs;
-  if (!r.finished) {
-    const cur = r.hurdles.find((h) => h.status === "ACTIVE");
-    if (cur?.openedAt) total += Math.max(0, now - new Date(cur.openedAt).getTime());
-  }
-  return total;
-}
-
 export function hurdleName(idx: number): string {
   return idx === HURDLE_COUNT - 1 ? "Final hurdle" : `Hurdle ${idx + 1}`;
 }
 
 /** Who's still on the current hurdle (empty during its countdown). */
 export function stillGoing(racers: RacerDTO[], idx: number): RacerDTO[] {
+  // (racers still solving the current hurdle)
   return racers.filter((r) => r.racing && r.hurdles[idx]?.status === "ACTIVE");
 }
 
 /* ---------- Race board (TV / host) ---------- */
 
-export function RaceBoard({ racers, now, big }: { racers: RacerDTO[]; now: number; big?: boolean }) {
+export function RaceBoard({ racers, big, scoring = "time" }: { racers: RacerDTO[]; now?: number; big?: boolean; scoring?: Scoring }) {
   const list = racers.filter((r) => r.racing);
   const compact = list.length > 8;
   const roomy = big && list.length <= 4;
@@ -240,8 +332,8 @@ export function RaceBoard({ racers, now, big }: { racers: RacerDTO[]; now: numbe
             </div>
             <div className="flex items-center gap-1.5">
               {r.hurdles.map((h) => (
-                <div key={h.idx} className="flex flex-col items-center" style={{ width: icon + 14 }}>
-                  <HurdleIcon status={h.status} final={h.idx === HURDLE_COUNT - 1} size={icon} label={`Hurdle ${h.idx + 1}`} />
+                <div key={h.idx} className="flex flex-col items-center" style={{ width: icon * 1.25 + 6 }}>
+                  <HurdleIcon status={h.status} final={h.idx === HURDLE_COUNT - 1} size={icon} number={h.idx + 1} label={`Hurdle ${h.idx + 1}`} />
                   <span className={`text-muted whitespace-nowrap tabular-nums ${big ? (roomy ? "text-lg" : "text-sm") : "text-[10px]"}`}>
                     {h.status === "SOLVED"
                       ? `${h.attempts} ${h.attempts === 1 ? "try" : "tries"}`
@@ -256,7 +348,7 @@ export function RaceBoard({ racers, now, big }: { racers: RacerDTO[]; now: numbe
             </div>
             <div className="hidden sm:block">{cur ? <MiniGrid h={cur} size={mini} /> : <div style={{ width: mini * 5 + 8 }} />}</div>
             <div className={`w-32 text-right font-mono font-bold tabular-nums ${big ? (roomy ? "text-5xl" : "text-3xl") : "text-lg"} ${r.finished ? "text-good" : ""}`}>
-              {formatMs(liveTotal(r, now))}
+              {formatScore(scoring, r.score)}
             </div>
           </div>
         );

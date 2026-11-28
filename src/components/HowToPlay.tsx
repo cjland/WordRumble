@@ -7,7 +7,7 @@ export function HowToPlay({ penaltySeconds, big }: { penaltySeconds: number; big
       <h2 className={`font-display mb-2 font-bold ${big ? "text-3xl" : "text-lg"}`}>How to play</h2>
       <ul className="text-muted space-y-1.5">
         <li>
-          Everyone races through the <b className="text-white">same 5 hurdles</b>. Each one is a 5-letter word with 6 tries.
+          Everyone gets the <b className="text-white">same 5 words</b>, one per hurdle. Each is a 5-letter word with 6 tries.
         </li>
         <li className="flex flex-wrap items-center gap-2">
           <TileRow letters="CRANE" pattern="GBBBB" size={size} /> <span>green = right spot</span>
@@ -16,15 +16,15 @@ export function HowToPlay({ penaltySeconds, big }: { penaltySeconds: number; big
           <TileRow letters="GHOST" pattern="BBBYB" size={size} /> <span>yellow = wrong spot, gray = not in the word</span>
         </li>
         <li>
-          Everyone starts each hurdle <b className="text-white">together</b>. The next one starts when everybody&apos;s done, and its first row
-          is the word you just solved.
-        </li>
-        <li>On the final hurdle your four words are filled in, and you get 2 guesses.</li>
-        <li>
-          Miss a hurdle and you still move on, but you get <b className="text-white">+{penaltySeconds} seconds</b>.
+          Use <b className="text-white">BLANK</b> to skip a square, or tap a square, to put letters where you want them.
         </li>
         <li>
-          Only your solving time counts (not the waiting). Fastest total wins; <b className="text-white">fewer tries</b> breaks a tie.
+          Everyone starts each hurdle <b className="text-white">together</b>. When all are done you&apos;ll see your place, tries and time.
+          Tap <b className="text-white">Ready</b> for the next one; its first row is the word you just solved.
+        </li>
+        <li>The final hurdle starts with your four words filled in, and you get 2 guesses.</li>
+        <li>
+          Miss a hurdle and you still move on, with <b className="text-white">+{penaltySeconds} seconds</b>.
         </li>
       </ul>
     </section>

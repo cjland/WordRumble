@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
 import { games, hurdles, players } from "@/db/schema";
-import { createGame, endHurdle, endRace, findGame, joinGame, setReady, startRace, submitGuess } from "@/server/engine";
+import { checkIn, createGame, endHurdle, endRace, findGame, joinGame, pauseRace, proceedNow, resumeRace, setReady, startRace, submitGuess } from "@/server/engine";
 import { buildState } from "@/server/state";
 import { closeTestDb, resetGames, testDb } from "../support/db";
 
@@ -34,11 +34,21 @@ async function setup(names = ["Ann", "Bob"]) {
   return { game: await findGame(db, game.code), ps };
 }
 
-async function guess(gameId: string, playerId: string, idx: number, word: string) {
+/** Everyone taps Ready if a ready check is waiting (tests that check the ready step call checkIn themselves). */
+async function readyAll(gameId: string) {
+  const [g] = await db.select().from(games).where(eq(games.id, gameId));
+  if (!g.readyFor) return;
+  const ps = await db.select().from(players).where(eq(players.gameId, gameId));
+  for (const p of ps) if (p.racing) await checkIn(db, gameId, p.id);
+  await openNow();
+}
+
+async function guess(gameId: string, playerId: string, idx: number, word: string, autoReady = true) {
   const [h] = await db.select().from(hurdles).where(sql`${hurdles.playerId} = ${playerId} and ${hurdles.idx} = ${idx}`);
   const n = (await db.execute(sql`select count(*)::int as n from guesses where hurdle_id = ${h.id}`)) as unknown as { rows: { n: number }[] };
   const r = await submitGuess(db, gameId, playerId, { idx, row: n.rows[0].n, word });
   await openNow();
+  if (autoReady) await readyAll(gameId);
   return r;
 }
 
@@ -58,8 +68,18 @@ describe("a race", () => {
     // Ann is done, but hurdle 2 waits for Bob.
     await expect(submitGuess(db, game.id, ann.id, { idx: 1, row: 1, word: "light" })).rejects.toMatchObject({ code: "NOT_OPEN" });
     expect((await findGame(db, game.code)).currentHurdle).toBe(0);
-    await guess(game.id, bob.id, 0, "crane");
-    expect((await findGame(db, game.code)).currentHurdle).toBe(1);
+    await guess(game.id, bob.id, 0, "crane", false);
+    // Everyone's done: a ready check, and hurdle 2 waits until both tap Ready.
+    let g = await findGame(db, game.code);
+    expect(g.readyFor).toBe("NEXT");
+    expect(g.currentHurdle).toBe(0);
+    await checkIn(db, game.id, ann.id);
+    expect((await findGame(db, game.code)).currentHurdle).toBe(0);
+    await checkIn(db, game.id, bob.id);
+    g = await findGame(db, game.code);
+    expect(g.currentHurdle).toBe(1);
+    expect(g.readyFor).toBeNull();
+    await openNow();
 
     // Hurdle 2 starts with CRANE already in row 1, for both.
     let st = await buildState(db, game, "player", ann);
@@ -108,6 +128,7 @@ describe("a race", () => {
     await guess(game.id, ps[0].id, 0, "crane");
     await guess(game.id, ps[1].id, 0, "slate"); // Bob still going, Cy hasn't guessed
     await endHurdle(db, game.id);
+    await readyAll(game.id);
     const g = await findGame(db, game.code);
     expect(g.currentHurdle).toBe(1);
     const st = await buildState(db, g, "display", null);
@@ -117,13 +138,61 @@ describe("a race", () => {
     expect(by("Cy").hurdles[0].status).toBe("MISSED");
     expect(by("Cy").totalMs).toBeGreaterThanOrEqual(60000);
     // Ending the final hurdle ends the race.
-    for (const i of [1, 2, 3]) {
+    for (let i = 0; i < 3; i++) {
       await openNow();
       await endHurdle(db, game.id);
+      await readyAll(game.id);
     }
     await openNow();
     await endHurdle(db, game.id);
     expect((await findGame(db, game.code)).phase).toBe("FINISHED");
+  });
+
+  it("pause stops the clock and refuses guesses; play continues once everyone is ready", async () => {
+    const { game, ps } = await setup();
+    await pauseRace(db, game.id);
+    await expect(submitGuess(db, game.id, ps[0].id, { idx: 0, row: 0, word: "slate" })).rejects.toMatchObject({ code: "PAUSED" });
+    // A long pause (simulate 5 minutes).
+    await db.update(games).set({ pausedAt: sql`now() - interval '5 minutes'` }).where(eq(games.id, game.id));
+    await resumeRace(db, game.id);
+    await checkIn(db, game.id, ps[0].id);
+    expect((await findGame(db, game.code)).pausedAt).not.toBeNull(); // still waiting for Bob
+    await checkIn(db, game.id, ps[1].id);
+    expect((await findGame(db, game.code)).pausedAt).toBeNull();
+    // Countdown, then play on; the 5-minute pause isn't counted.
+    await expect(submitGuess(db, game.id, ps[0].id, { idx: 0, row: 0, word: "crane" })).rejects.toMatchObject({ code: "NOT_OPEN" });
+    await openNow();
+    await guess(game.id, ps[0].id, 0, "crane");
+    const st = await buildState(db, await findGame(db, game.code), "display", null);
+    expect(st.racers.find((r) => r.id === ps[0].id)!.hurdles[0].ms!).toBeLessThan(60_000);
+  });
+
+  it("host can start the next hurdle without waiting for everyone to tap Ready", async () => {
+    const { game, ps } = await setup();
+    for (const p of ps) await guess(game.id, p.id, 0, "crane", false);
+    await checkIn(db, game.id, ps[0].id);
+    await proceedNow(db, game.id);
+    expect((await findGame(db, game.code)).currentHurdle).toBe(1);
+  });
+
+  it("scoring by tries ranks fewer tries first", async () => {
+    const game = await createGame(db, { title: "T", penaltySeconds: 60, words: WORDS, scoring: "tries" });
+    const ids: string[] = [];
+    for (const name of ["Quick", "Careful"]) {
+      const { player } = await joinGame(db, await findGame(db, game.code), { name, piece: "fox" }, null);
+      await setReady(db, await findGame(db, game.code), player, true);
+      ids.push(player.id);
+    }
+    await startRace(db, game.id, { allowUnready: false });
+    await openNow();
+    // Quick: 2 tries on hurdle 1. Careful: 1 try.
+    await guess(game.id, ids[0], 0, "slate");
+    await guess(game.id, ids[0], 0, "crane");
+    await guess(game.id, ids[1], 0, "crane");
+    const st = await buildState(db, await findGame(db, game.code), "display", null);
+    expect(st.scoring).toBe("tries");
+    expect(st.racers[0].name).toBe("Careful");
+    expect(st.racers[0].score).toBe(1);
   });
 
   it("rejects non-words, wrong rows, double submits and guesses during a break", async () => {
@@ -152,6 +221,7 @@ describe("a race", () => {
   it("two players finishing at the same moment still ends the race", async () => {
     const { game, ps } = await setup();
     for (let i = 0; i < 4; i++) for (const p of ps) await guess(game.id, p.id, i, WORDS[i]);
+    await readyAll(game.id);
     await Promise.all(ps.map((p) => submitGuess(db, game.id, p.id, { idx: 4, row: 4, word: "beach" })));
     expect((await findGame(db, game.code)).phase).toBe("FINISHED");
   });

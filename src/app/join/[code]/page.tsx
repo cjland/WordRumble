@@ -57,7 +57,7 @@ function Join() {
   const closed = info && info.phase !== "LOBBY" && !info.me;
   return (
     <main className="stage mx-auto flex min-h-dvh max-w-md flex-col items-center px-5 py-8">
-      <Logo className="text-3xl" />
+      <Logo variant="full" height={150} />
       {info && <p className="text-muted mt-1">{info.title}</p>}
       {closed ? (
         <div className="panel mt-10 p-6 text-center">
