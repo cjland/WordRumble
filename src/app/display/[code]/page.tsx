@@ -3,7 +3,7 @@
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 import { HowToPlay } from "@/components/HowToPlay";
-import { Countdown, Logo, Piece, QR, RaceBoard, ResultsTable, useConfetti } from "@/components/ui";
+import { Countdown, Logo, Piece, QR, RaceBoard, ResultsTable, hurdleName, stillGoing, useConfetti } from "@/components/ui";
 import { useGameState, useServerNow } from "@/hooks/useGameState";
 import { joinUrlFor, prettyUrl } from "@/lib/client/api";
 import type { GameStateDTO } from "@/lib/dto";
@@ -34,25 +34,36 @@ function Display() {
   if (!state) {
     return <main className="stage text-muted flex items-center justify-center p-10 text-2xl">{error?.message ?? "Loading…"}</main>;
   }
-  const startsAt = state.raceStartsAt ? new Date(state.raceStartsAt).getTime() : 0;
+  const opensAt = state.hurdleOpensAt ? new Date(state.hurdleOpensAt).getTime() : 0;
+  const idx = state.currentHurdle;
+  const waitingOn = stillGoing(state.racers, idx);
+  const doneCount = state.racers.filter((r) => r.racing).length - waitingOn.length;
 
   return (
     <main className="stage relative flex min-h-dvh flex-col px-[3vw] py-[2.5vh]">
       <FullscreenButton />
       {state.phase === "LOBBY" && <Lobby state={state} />}
-      {state.phase === "RACING" && now > 0 && now < startsAt && <Countdown ms={startsAt - now} />}
+      {state.phase === "RACING" && now > 0 && now < opensAt && (
+        <Countdown ms={opensAt - now} label={idx === 0 ? "Get ready…" : `${hurdleName(idx)} of 5`} />
+      )}
       {state.phase === "RACING" && (
         <>
           <header className="mb-4 flex items-center justify-between">
             <Logo className="text-4xl" />
             <div className="font-display text-muted text-3xl">{state.title}</div>
-            <div className="font-mono text-5xl font-bold tabular-nums" aria-label="Race clock">
-              {formatMs(Math.max(0, now - startsAt))}
+            <div className="font-display text-5xl font-bold" aria-live="polite">
+              {hurdleName(idx)} <span className="text-muted text-3xl">of 5</span>
             </div>
           </header>
+          {now >= opensAt && doneCount > 0 && waitingOn.length > 0 && (
+            <div className="panel border-accent/50 mb-4 px-5 py-3 text-center text-3xl">
+              ✅ {doneCount} done · ⏳ waiting for{" "}
+              <b>{waitingOn.length <= 3 ? waitingOn.map((r) => r.name).join(", ") : `${waitingOn.length} racers`}</b>
+            </div>
+          )}
           <RaceBoard racers={state.racers} now={now} big />
           <p className="text-muted mt-auto pt-4 text-center text-xl">
-            Missed hurdle = +{state.penaltySeconds}s · Fastest total time wins · Fewer tries breaks a tie
+            Everyone starts each hurdle together · Missed hurdle = +{state.penaltySeconds}s · Fastest total solving time wins
           </p>
         </>
       )}

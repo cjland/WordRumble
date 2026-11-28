@@ -15,13 +15,16 @@ export function HowToPlay({ penaltySeconds, big }: { penaltySeconds: number; big
         <li className="flex flex-wrap items-center gap-2">
           <TileRow letters="GHOST" pattern="BBBYB" size={size} /> <span>yellow = wrong spot, gray = not in the word</span>
         </li>
-        <li>Clear a hurdle and its word becomes the first row of the next one.</li>
+        <li>
+          Everyone starts each hurdle <b className="text-white">together</b>. The next one starts when everybody&apos;s done, and its first row
+          is the word you just solved.
+        </li>
         <li>On the final hurdle your four words are filled in, and you get 2 guesses.</li>
         <li>
           Miss a hurdle and you still move on, but you get <b className="text-white">+{penaltySeconds} seconds</b>.
         </li>
         <li>
-          Fastest total time wins. <b className="text-white">Fewer tries</b> breaks a tie.
+          Only your solving time counts (not the waiting). Fastest total wins; <b className="text-white">fewer tries</b> breaks a tie.
         </li>
       </ul>
     </section>

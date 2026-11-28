@@ -8,8 +8,8 @@ import { env } from "@/lib/env";
 import { ApiError } from "@/lib/errors";
 import { PIECE_IDS } from "@/lib/pieces";
 import {
-  BREAK_MS,
   COUNTDOWN_MS,
+  NEXT_HURDLE_COUNTDOWN_MS,
   HURDLE_COUNT,
   SOLVED,
   missedAttempts,
@@ -200,6 +200,41 @@ async function openHurdle(tx: Tx, game: Game, playerId: string, idx: number, ope
   }
 }
 
+/** Opens hurdle `idx` for every racer at the same moment. */
+async function openRound(tx: Tx, game: Game, idx: number, opensAt: Date) {
+  const racers = await tx
+    .select({ id: players.id })
+    .from(players)
+    .where(and(eq(players.gameId, game.id), eq(players.racing, true), eq(players.active, true)));
+  for (const p of racers) await openHurdle(tx, game, p.id, idx, opensAt);
+  await tx
+    .update(games)
+    .set({ currentHurdle: idx, hurdleOpensAt: opensAt, version: sql`${games.version} + 1`, updatedAt: new Date() })
+    .where(eq(games.id, game.id));
+}
+
+/**
+ * Called with the game row locked. If every racer has finished the current hurdle, opens the next
+ * one for everyone after a countdown (or ends the race after the final hurdle).
+ */
+async function advanceIfRoundDone(tx: Tx, game: Game, now: Date): Promise<boolean> {
+  const [r] = (
+    (await tx.execute(sql`
+      select count(*)::int as left from ${hurdles} h
+      join ${players} p on p.id = h.player_id
+      where h.game_id = ${game.id} and h.idx = ${game.currentHurdle} and h.status = 'ACTIVE'
+        and p.racing and p.active
+    `)) as unknown as { rows: { left: number }[] }
+  ).rows;
+  if (r.left > 0) return false;
+  if (game.currentHurdle >= HURDLE_COUNT - 1) {
+    await finish(tx, game.id);
+  } else {
+    await openRound(tx, game, game.currentHurdle + 1, new Date(now.getTime() + NEXT_HURDLE_COUNTDOWN_MS));
+  }
+  return true;
+}
+
 /** Starts the race for every ready player, after a countdown everyone sees. */
 export async function startRace(db: DB, gameId: string, opts: { allowUnready: boolean }) {
   await db.transaction(async (tx) => {
@@ -213,14 +248,12 @@ export async function startRace(db: DB, gameId: string, opts: { allowUnready: bo
     }
     const now = await dbNow(tx);
     const startsAt = new Date(now.getTime() + COUNTDOWN_MS);
-    for (const p of ready) {
-      await tx.update(players).set({ racing: true }).where(eq(players.id, p.id));
-      await openHurdle(tx, game, p.id, 0, startsAt);
-    }
+    for (const p of ready) await tx.update(players).set({ racing: true }).where(eq(players.id, p.id));
     await tx
       .update(games)
-      .set({ phase: "RACING", raceStartsAt: startsAt, version: sql`${games.version} + 1`, updatedAt: now })
+      .set({ phase: "RACING", raceStartsAt: startsAt, updatedAt: now })
       .where(eq(games.id, game.id));
+    await openRound(tx, game, 0, startsAt);
   });
 }
 
@@ -230,6 +263,29 @@ export async function endRace(db: DB, gameId: string) {
     if (game.phase === "FINISHED") return;
     if (game.phase !== "RACING") throw new ApiError("WRONG_PHASE", "The race hasn't started.");
     await finish(tx, game.id);
+  });
+}
+
+/**
+ * Host: close the current hurdle for anyone still on it (counted as missed, with the penalty),
+ * so a stuck or absent player doesn't hold everyone up.
+ */
+export async function endHurdle(db: DB, gameId: string) {
+  await db.transaction(async (tx) => {
+    const [game] = await tx.select().from(games).where(eq(games.id, gameId)).for("update");
+    if (game.phase !== "RACING") throw new ApiError("WRONG_PHASE", "The race isn't running.");
+    const now = await dbNow(tx);
+    if (game.hurdleOpensAt && now < game.hurdleOpensAt) throw new ApiError("NOT_OPEN", "This hurdle hasn't started yet.");
+    const open = await tx
+      .select()
+      .from(hurdles)
+      .where(and(eq(hurdles.gameId, game.id), eq(hurdles.idx, game.currentHurdle), eq(hurdles.status, "ACTIVE")));
+    for (const h of open) {
+      await tx.update(hurdles).set({ status: "MISSED", attempts: missedAttempts(h.idx), endedAt: now }).where(eq(hurdles.id, h.id));
+      if (h.idx === HURDLE_COUNT - 1) await tx.update(players).set({ finishedAt: now }).where(eq(players.id, h.playerId));
+    }
+    await advanceIfRoundDone(tx, game, now);
+    await bump(tx, game.id);
   });
 }
 
@@ -252,9 +308,10 @@ export type GuessResult = {
 };
 
 /**
- * Checks one guess for the player's current hurdle. Locks the player row so a double tap or a
- * second tab can't submit the same row twice. `row` is the row the phone is typing into; a stale
- * or repeated submission returns the stored result instead of adding a row.
+ * Checks one guess for the player's current hurdle. The game row is locked for the whole
+ * transaction, so guesses in one race are handled one at a time: a double tap can't add a row
+ * twice, and when the last two players finish a hurdle together exactly one of them opens the next.
+ * `row` is the row the phone is typing into; a repeated submission returns the stored result.
  */
 export async function submitGuess(
   db: DB,
@@ -265,8 +322,8 @@ export async function submitGuess(
   const word = input.word.toLowerCase();
   if (!/^[a-z]{5}$/.test(word)) throw new ApiError("VALIDATION", "Guesses are 5 letters.");
   return db.transaction(async (tx) => {
-    const [player] = await tx.select().from(players).where(eq(players.id, playerId)).for("update");
-    const [game] = await tx.select().from(games).where(eq(games.id, gameId));
+    const [game] = await tx.select().from(games).where(eq(games.id, gameId)).for("update");
+    const [player] = await tx.select().from(players).where(eq(players.id, playerId));
     if (!player || !game || player.gameId !== game.id) throw new ApiError("NOT_FOUND", "Player not found.");
     if (game.phase === "FINISHED") throw new ApiError("RACE_OVER", "The race is over!");
     if (game.phase !== "RACING" || !player.racing) throw new ApiError("WRONG_PHASE", "You're not in this race.");
@@ -276,7 +333,7 @@ export async function submitGuess(
       .from(hurdles)
       .where(and(eq(hurdles.playerId, player.id), eq(hurdles.idx, input.idx)))
       .limit(1);
-    if (!h) throw new ApiError("CONFLICT", "That hurdle isn't open yet.");
+    if (!h) throw new ApiError("NOT_OPEN", "Waiting for everyone to finish this hurdle.");
     const rows = await tx.select().from(guesses).where(eq(guesses.hurdleId, h.id)).orderBy(asc(guesses.row));
     const answer = game.words[h.idx];
 
@@ -290,7 +347,7 @@ export async function submitGuess(
     if (input.row !== rows.length) throw new ApiError("CONFLICT", "Your board is out of date. Refreshing…");
 
     const now = await dbNow(tx);
-    if (now < h.openedAt) throw new ApiError("NOT_OPEN", "Get ready… the next hurdle is about to open.");
+    if (now < h.openedAt) throw new ApiError("NOT_OPEN", "Get ready… the next hurdle is about to start.");
     if (!isValidWord(word)) throw new ApiError("NOT_A_WORD", "Not in word list");
 
     const pattern = scoreGuess(word, answer);
@@ -307,23 +364,11 @@ export async function submitGuess(
       const status = solved ? "SOLVED" : "MISSED";
       const attempts = solved ? typed : missedAttempts(h.idx);
       [updated] = await tx.update(hurdles).set({ status, attempts, endedAt: now }).where(eq(hurdles.id, h.id)).returning();
-      if (h.idx < HURDLE_COUNT - 1) {
-        await openHurdle(tx, game, player.id, h.idx + 1, new Date(now.getTime() + BREAK_MS));
-      } else {
+      if (h.idx === HURDLE_COUNT - 1) {
         finishedRace = true;
         await tx.update(players).set({ finishedAt: now }).where(eq(players.id, player.id));
-        // Lock the game row before counting so two players finishing at once can't both miss
-        // that they were the last ones.
-        await tx.select({ id: games.id }).from(games).where(eq(games.id, game.id)).for("update");
-        const [left] = (
-          (await tx.execute(sql`
-            select count(*)::int as n from ${players}
-            where ${players.gameId} = ${game.id} and ${players.racing} and ${players.active}
-              and ${players.finishedAt} is null and ${players.id} <> ${player.id}
-          `)) as unknown as { rows: { n: number }[] }
-        ).rows;
-        if (left.n === 0) await finish(tx, game.id);
       }
+      await advanceIfRoundDone(tx, game, now);
       await bump(tx, game.id);
     }
     return result(updated, rows.length, word, pattern, answer, finishedRace);
@@ -386,16 +431,16 @@ function botGuess(rows: { word: string; pattern: string }[], answer: string, see
   return fits.length ? fits[n % fits.length] : answer;
 }
 
-/** Safety net: finish the race if every racer is done (e.g. the last finisher was removed). */
+/** Safety net (host/TV polls): move the race on if everyone has finished the current hurdle. */
 export async function finishIfAllDone(db: DB, game: Game) {
   if (game.phase !== "RACING") return;
-  const [r] = (
-    (await db.execute(sql`
-      select count(*) filter (where ${players.finishedAt} is null)::int as left, count(*)::int as total
-      from ${players} where ${players.gameId} = ${game.id} and ${players.racing} and ${players.active}
-    `)) as unknown as { rows: { left: number; total: number }[] }
-  ).rows;
-  if (r.left === 0) await endRace(db, game.id);
+  await db.transaction(async (tx) => {
+    const [g] = await tx.select().from(games).where(eq(games.id, game.id)).for("update");
+    if (g.phase !== "RACING") return;
+    const now = await dbNow(tx);
+    if (g.hurdleOpensAt && now < g.hurdleOpensAt) return;
+    await advanceIfRoundDone(tx, g, now);
+  });
 }
 
 export async function deleteGame(db: DB, gameId: string) {

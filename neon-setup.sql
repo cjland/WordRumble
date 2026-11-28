@@ -94,4 +94,15 @@ BEGIN
 END
 $migration$;
 
+-- Migration 0001_synced_hurdles (skipped if already applied)
+DO $migration$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM drizzle.__drizzle_migrations WHERE created_at = 1795827404147) THEN
+    EXECUTE $stmt$ALTER TABLE "games" ADD COLUMN "current_hurdle" integer DEFAULT 0 NOT NULL$stmt$;
+    EXECUTE $stmt$ALTER TABLE "games" ADD COLUMN "hurdle_opens_at" timestamp with time zone$stmt$;
+    INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('4bdd73986d82e4a846ac835e886b2fe206fd1e00b079c9e10a10a8edf79de421', 1795827404147);
+  END IF;
+END
+$migration$;
+
 SELECT 'ready' AS word_rumble_database;

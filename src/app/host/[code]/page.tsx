@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
-import { Logo, Piece, QR, RaceBoard, ResultsTable } from "@/components/ui";
+import { Logo, Piece, QR, RaceBoard, ResultsTable, hurdleName, stillGoing } from "@/components/ui";
 import { useGameState, useServerNow } from "@/hooks/useGameState";
 import { api, ApiClientError, joinUrlFor, prettyUrl } from "@/lib/client/api";
+import type { GameStateDTO } from "@/lib/dto";
 
 export default function HostConsole() {
   const { code } = useParams<{ code: string }>();
@@ -121,6 +122,7 @@ export default function HostConsole() {
 
       {state.phase === "RACING" && (
         <div className="flex flex-col gap-4">
+          <HurdleStatus state={state} now={now} busy={busy} onEnd={() => act({ action: "endHurdle" })} />
           <RaceBoard racers={state.racers} now={now} />
           <button
             className="btn btn-danger self-start"
@@ -152,5 +154,45 @@ export default function HostConsole() {
         </div>
       )}
     </main>
+  );
+}
+
+function HurdleStatus({ state, now, busy, onEnd }: { state: GameStateDTO; now: number; busy: boolean; onEnd: () => void }) {
+  const idx = state.currentHurdle;
+  const opensAt = state.hurdleOpensAt ? new Date(state.hurdleOpensAt).getTime() : 0;
+  const waiting = stillGoing(state.racers, idx);
+  const total = state.racers.filter((r) => r.racing).length;
+  if (now < opensAt) {
+    return (
+      <div className="panel px-4 py-3 text-lg">
+        {hurdleName(idx)} starts in <b>{Math.max(1, Math.ceil((opensAt - now) / 1000))}</b>…
+      </div>
+    );
+  }
+  return (
+    <div className="panel flex flex-wrap items-center gap-3 px-4 py-3">
+      <div className="flex-1 text-lg">
+        <b>{hurdleName(idx)}</b> of 5 · {total - waiting.length} of {total} done
+        {waiting.length > 0 && (
+          <span className="text-muted">
+            {" "}
+            · waiting for {waiting.map((r) => r.name).join(", ")}
+          </span>
+        )}
+      </div>
+      {waiting.length > 0 && (
+        <button
+          className="btn btn-danger text-base"
+          disabled={busy}
+          onClick={() =>
+            confirm(
+              `End ${hurdleName(idx).toLowerCase()} now? ${waiting.map((r) => r.name).join(", ")} will count it as missed (+${state.penaltySeconds}s) and everyone moves on.`,
+            ) && onEnd()
+          }
+        >
+          End this hurdle
+        </button>
+      )}
+    </div>
   );
 }

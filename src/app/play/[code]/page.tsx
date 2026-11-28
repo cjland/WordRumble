@@ -5,7 +5,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { Board } from "@/components/Board";
 import { HowToPlay } from "@/components/HowToPlay";
-import { Countdown, HurdleTrack, Logo, Piece, ResultsTable, placeBadge, useConfetti } from "@/components/ui";
+import { Countdown, HurdleTrack, Logo, MiniGrid, Piece, ResultsTable, placeBadge, useConfetti } from "@/components/ui";
 import { useGameState, useServerNow } from "@/hooks/useGameState";
 import { api } from "@/lib/client/api";
 import type { GameStateDTO, MeDTO, MyHurdleDTO } from "@/lib/dto";
@@ -71,15 +71,20 @@ function Racing({
   onChange: () => void;
   readOnly: boolean;
 }) {
-  const active = me.hurdles.find((h) => h.status === "ACTIVE");
-  const prev = active && active.idx > 0 ? me.hurdles[active.idx - 1] : null;
-  const prevEnd = prev?.endedAt ? new Date(prev.endedAt).getTime() : 0;
-  const opensAt = active?.openedAt ? new Date(active.openedAt).getTime() : 0;
+  const idx = state.currentHurdle;
+  const cur = me.hurdles[idx];
+  const opensAt = state.hurdleOpensAt ? new Date(state.hurdleOpensAt).getTime() : 0;
+  // The hurdle I finished most recently: keep its board up briefly so the last row can flip/bounce.
+  const lastDone = [...me.hurdles].reverse().find((h) => h.endedAt);
+  const lastEnd = lastDone?.endedAt ? new Date(lastDone.endedAt).getTime() : 0;
 
-  let shown: MyHurdleDTO | null = active ?? null;
-  let onBreak = false;
-  if (prev && now < prevEnd + LINGER_MS) shown = prev;
-  else if (active && now < opensAt) onBreak = true;
+  let view: "board" | "wait" | "next" = "wait";
+  let shown: MyHurdleDTO | undefined = cur;
+  if (lastDone && now < lastEnd + LINGER_MS) {
+    view = "board";
+    shown = lastDone;
+  } else if (cur?.status === "ACTIVE" && now < opensAt) view = "next";
+  else if (cur?.status === "ACTIVE") view = "board";
 
   const statuses = me.hurdles.map((h) => h.status);
   return (
@@ -88,18 +93,113 @@ function Racing({
         <span className="text-muted flex items-center gap-1 text-sm">
           <Piece id={me.piece} size={20} /> {me.name}
         </span>
-        <HurdleTrack statuses={statuses} size={30} current={shown?.idx} />
+        <HurdleTrack statuses={statuses} size={30} current={shown?.idx ?? idx} />
         <MyTotal me={me} now={now} penaltySeconds={state.penaltySeconds} />
       </header>
       <MiniTrack state={state} meId={me.id} />
-      {onBreak && prev ? (
-        <BreakCard prev={prev} next={active!} ms={opensAt - now} penaltySeconds={state.penaltySeconds} />
-      ) : shown ? (
+      {view === "board" && shown ? (
         <Board key={shown.idx} code={state.code} hurdle={shown} now={now} onChange={onChange} readOnly={readOnly} />
+      ) : view === "next" ? (
+        <NextCard state={state} me={me} idx={idx} ms={opensAt - now} />
       ) : (
-        <p className="text-muted p-6 text-center">Loading your next hurdle…</p>
+        <WaitCard state={state} me={me} idx={idx} />
       )}
     </main>
+  );
+}
+
+/** "Hurdle cleared! 3 tries · 14.2s" or "Knocked it over! The word was …" */
+function MyResult({ h, penaltySeconds }: { h: MyHurdleDTO; penaltySeconds: number }) {
+  const cleared = h.status === "SOLVED";
+  return (
+    <div className="text-center">
+      <div className="font-display text-4xl font-bold">{cleared ? "Hurdle cleared! 🎉" : "Knocked it over!"}</div>
+      {cleared ? (
+        <p className="text-muted mt-2 text-lg">
+          {h.attempts} {h.attempts === 1 ? "try" : "tries"} · {formatMs(h.ms ?? 0)}
+        </p>
+      ) : (
+        <p className="text-muted mt-2 text-lg">
+          The word was <span className="font-mono font-bold tracking-widest text-white">{h.answer}</span>
+          <br />
+          <span className="text-bad">+{penaltySeconds}s penalty</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Everyone's result on one hurdle: fastest first, misses last, people still going at the end. */
+function HurdleResults({ state, idx, meId }: { state: GameStateDTO; idx: number; meId: string }) {
+  const rows = state.racers
+    .filter((r) => r.racing)
+    .map((r) => ({ r, h: r.hurdles[idx] }))
+    .sort((a, b) => {
+      const rank = (x: typeof a) => (x.h.status === "SOLVED" ? 0 : x.h.status === "MISSED" ? 1 : 2);
+      return rank(a) - rank(b) || (a.h.ms ?? 0) - (b.h.ms ?? 0) || a.h.attempts - b.h.attempts;
+    });
+  return (
+    <ul className="w-full max-w-sm space-y-1.5" aria-label={`Results for hurdle ${idx + 1}`}>
+      {rows.map(({ r, h }) => (
+        <li key={r.id} className={`flex items-center gap-2 rounded-lg px-3 py-1.5 ${r.id === meId ? "bg-accent/15" : "bg-white/5"}`}>
+          <Piece id={r.piece} size={20} />
+          <span className="flex-1 truncate">{r.name}</span>
+          {h.status === "ACTIVE" ? (
+            <span className="text-muted flex items-center gap-2 text-sm">
+              still going <MiniGrid h={h} size={5} />
+            </span>
+          ) : h.status === "MISSED" ? (
+            <span className="text-bad text-sm tabular-nums">missed · {formatMs(h.ms ?? 0)}</span>
+          ) : (
+            <span className="text-sm tabular-nums">
+              {h.attempts} {h.attempts === 1 ? "try" : "tries"} · <b>{formatMs(h.ms ?? 0)}</b>
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** I'm done with this hurdle; others are still on it. */
+function WaitCard({ state, me, idx }: { state: GameStateDTO; me: MeDTO; idx: number }) {
+  const h = me.hurdles[idx];
+  const left = state.racers.filter((r) => r.racing && r.hurdles[idx]?.status === "ACTIVE");
+  return (
+    <div className="flex flex-1 flex-col items-center gap-5 p-5" aria-live="polite">
+      {h && h.status !== "ACTIVE" && <MyResult h={h} penaltySeconds={state.penaltySeconds} />}
+      <p className="text-center text-lg">
+        {left.length > 0 ? (
+          <>
+            Waiting for {left.length === 1 ? left[0].name : `${left.length} more racers`}…
+            <span className="text-muted block text-sm">The next hurdle starts when everyone is done.</span>
+          </>
+        ) : (
+          "Everyone's done! Next hurdle coming up…"
+        )}
+      </p>
+      <HurdleResults state={state} idx={idx} meId={me.id} />
+    </div>
+  );
+}
+
+/** Everyone finished the last hurdle: countdown to the next one, with how that hurdle went. */
+function NextCard({ state, me, idx, ms }: { state: GameStateDTO; me: MeDTO; idx: number; ms: number }) {
+  const prev = me.hurdles[idx - 1];
+  return (
+    <div className="flex flex-1 flex-col items-center gap-5 p-5" aria-live="polite">
+      {prev && <MyResult h={prev} penaltySeconds={state.penaltySeconds} />}
+      <p className="text-center text-xl">
+        {idx === HURDLE_COUNT - 1 ? "Final hurdle" : `Hurdle ${idx + 1}`} starts in{" "}
+        <span className="text-accent font-display text-4xl font-bold">{Math.max(1, Math.ceil(ms / 1000))}</span>
+        <span className="text-muted mt-1 block text-sm">
+          {idx === HURDLE_COUNT - 1
+            ? "Your four words are already filled in. You get 2 guesses!"
+            : `${prev?.answer ?? "The last word"} is already filled in as your first row.`}
+        </span>
+      </p>
+      {idx > 0 && <HurdleResults state={state} idx={idx - 1} meId={me.id} />}
+    </div>
   );
 }
 
@@ -147,35 +247,6 @@ function MiniTrack({ state, meId }: { state: GameStateDTO; meId: string }) {
           You&apos;re {ordinal(me.place)} of {racers.length}
         </p>
       )}
-    </div>
-  );
-}
-
-function BreakCard({ prev, next, ms, penaltySeconds }: { prev: MyHurdleDTO; next: MyHurdleDTO; ms: number; penaltySeconds: number }) {
-  const cleared = prev.status === "SOLVED";
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center p-6 text-center" aria-live="polite">
-      <div className="font-display text-4xl font-bold">{cleared ? "Hurdle cleared! 🎉" : "Knocked it over!"}</div>
-      {cleared ? (
-        <p className="text-muted mt-3 text-lg">
-          {prev.attempts} {prev.attempts === 1 ? "try" : "tries"} · {formatMs(prev.ms ?? 0)}
-        </p>
-      ) : (
-        <p className="text-muted mt-3 text-lg">
-          The word was <span className="font-mono font-bold tracking-widest text-white">{prev.answer}</span>
-          <br />
-          <span className="text-bad">+{penaltySeconds}s penalty</span>
-        </p>
-      )}
-      <p className="mt-8 text-xl">
-        {next.idx === HURDLE_COUNT - 1 ? "Final hurdle" : `Hurdle ${next.idx + 1}`} in{" "}
-        <span className="text-accent font-display text-3xl font-bold">{Math.max(1, Math.ceil(ms / 1000))}</span>
-      </p>
-      <p className="text-muted mt-2 max-w-xs text-sm">
-        {next.idx === HURDLE_COUNT - 1
-          ? "Your four words are already filled in. You get 2 guesses!"
-          : `${prev.answer} is already filled in as your first row.`}
-      </p>
     </div>
   );
 }

@@ -65,6 +65,9 @@ export type GameStateDTO = {
   version: number;
   serverNow: string;
   raceStartsAt: string | null;
+  /** The hurdle everyone is on (0-4) and when it opens (after its countdown). */
+  currentHurdle: number;
+  hurdleOpensAt: string | null;
   finishedAt: string | null;
   penaltySeconds: number;
   racers: RacerDTO[];

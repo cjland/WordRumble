@@ -82,6 +82,8 @@ export async function buildState(db: DB, game: Game, view: View, me: Player | nu
     version: game.version,
     serverNow: new Date().toISOString(),
     raceStartsAt: game.raceStartsAt?.toISOString() ?? null,
+    currentHurdle: game.currentHurdle,
+    hurdleOpensAt: game.hurdleOpensAt?.toISOString() ?? null,
     finishedAt: game.finishedAt?.toISOString() ?? null,
     penaltySeconds: game.settings.penaltySeconds,
     racers: racerDtos,

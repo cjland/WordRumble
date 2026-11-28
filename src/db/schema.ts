@@ -36,6 +36,10 @@ export const games = pgTable(
     /** The five secret words. Never serialized to a client except as allowed in src/server/state.ts. */
     words: text("words").array().notNull(),
     raceStartsAt: ts("race_starts_at"),
+    /** The hurdle everyone is on (0-4). The next one opens only when every racer has finished this one. */
+    currentHurdle: integer("current_hurdle").notNull().default(0),
+    /** When the current hurdle opens (after its countdown). */
+    hurdleOpensAt: ts("hurdle_opens_at"),
     /** Set when the host starts a rematch: phones offer a one-tap join. */
     nextCode: text("next_code"),
     version: integer("version").notNull().default(0),

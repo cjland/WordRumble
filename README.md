@@ -24,9 +24,10 @@ No accounts, emails or app installs. Same stack as Family Face-Off.
 3. Players scan, enter a name, pick a racer and tap **I'm ready!**
 4. Press **Start the race**. Everyone sees 5-4-3-2-1 and starts at the same moment.
 5. Each hurdle is a 5-letter word with 6 rows. Green = right spot, yellow = wrong spot, gray = not in the word. The word you just solved fills in row 1 of the next hurdle, and the final hurdle starts with all four words filled in and 2 rows left.
-6. Miss a hurdle and you see the word, get the penalty and carry on, so everyone finishes. There's an untimed 3-second break between hurdles.
-7. **Winner:** lowest total time (hurdle times + penalties). Fewer tries breaks a tie. The race ends when everyone finishes, or when you press **End race now**.
-8. **Start a rematch** gives a new race with new words. Phones get a one-tap **Join the rematch** button and the TV follows on its own.
+6. **Everyone starts each hurdle together.** When you finish one, you see your result and who's still going. The next hurdle starts (after a 5-second countdown) only when everyone has solved or missed the current one. Waiting time doesn't count.
+7. Miss a hurdle and you see the word, get the penalty, and move on with everyone else. If someone is stuck or wanders off, the host can press **End this hurdle**: anyone still on it counts it as missed and everyone moves on.
+8. **Winner:** lowest total time (hurdle times + penalties). Fewer tries breaks a tie. The race ends when everyone finishes, or when you press **End race now**.
+9. **Start a rematch** gives a new race with new words. Phones get a one-tap **Join the rematch** button and the TV follows on its own.
 
 Phones see where everyone is (pieces on a little track and their place), never anyone's letters. The TV shows each racer's hurdles, tries, a colour-only view of their current grid, and their running time. The words are revealed when the race is over.
 
@@ -38,7 +39,7 @@ Each step happens in your own accounts. You never need to share a password or co
 
 ### 1. Neon database
 1. At [console.neon.tech](https://console.neon.tech), create a project (pick a region near your Vercel region, e.g. AWS US East for `iad1`).
-2. Open **SQL Editor**, paste all of [`neon-setup.sql`](./neon-setup.sql) and click **Run**. The result says `ready`. It's safe to run again, and you should re-run it after app updates.
+2. Open **SQL Editor**, paste all of [`neon-setup.sql`](./neon-setup.sql) and click **Run**. The result says `ready`. It's safe to run again: **re-run it whenever the app is updated** (it only adds what's new).
 3. Click **Connect**, turn **Connection pooling** on and copy the string (it contains `-pooler`). That's `DATABASE_URL`.
 
 ### 2. GitHub

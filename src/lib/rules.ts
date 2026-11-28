@@ -5,8 +5,8 @@ export const ROWS = 6;
 export const WORD_LENGTH = 5;
 /** Countdown before the race starts (everyone starts at the same server time). */
 export const COUNTDOWN_MS = 5000;
-/** Untimed "Hurdle cleared!" break between hurdles. */
-export const BREAK_MS = 3000;
+/** Countdown before each later hurdle, once everyone has finished the one before (not timed). */
+export const NEXT_HURDLE_COUNTDOWN_MS = 5000;
 
 /** G = right spot, Y = in the word elsewhere, B = not in the word (or no more copies). */
 export type Mark = "G" | "Y" | "B";

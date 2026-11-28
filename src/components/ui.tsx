@@ -179,11 +179,11 @@ export function Logo({ className = "" }: { className?: string }) {
 }
 
 /** Big 3-2-1 overlay before the race (ms = time left). */
-export function Countdown({ ms }: { ms: number }) {
+export function Countdown({ ms, label = "Get ready…" }: { ms: number; label?: string }) {
   const n = Math.ceil(ms / 1000);
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#0b1028]/90" aria-live="assertive">
-      <div className="font-display text-muted mb-4 text-2xl">Get ready…</div>
+      <div className="font-display text-muted mb-4 text-[4vmin]">{label}</div>
       <div key={n} className="count-in font-display text-accent text-[30vmin] leading-none font-bold">
         {n > 0 ? n : "GO!"}
       </div>
@@ -204,6 +204,15 @@ export function liveTotal(r: RacerDTO, now: number): number {
     if (cur?.openedAt) total += Math.max(0, now - new Date(cur.openedAt).getTime());
   }
   return total;
+}
+
+export function hurdleName(idx: number): string {
+  return idx === HURDLE_COUNT - 1 ? "Final hurdle" : `Hurdle ${idx + 1}`;
+}
+
+/** Who's still on the current hurdle (empty during its countdown). */
+export function stillGoing(racers: RacerDTO[], idx: number): RacerDTO[] {
+  return racers.filter((r) => r.racing && r.hurdles[idx]?.status === "ACTIVE");
 }
 
 /* ---------- Race board (TV / host) ---------- */

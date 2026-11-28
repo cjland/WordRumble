@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
 import { games, hurdles, players } from "@/db/schema";
-import { createGame, endRace, findGame, joinGame, setReady, startRace, submitGuess } from "@/server/engine";
+import { createGame, endHurdle, endRace, findGame, joinGame, setReady, startRace, submitGuess } from "@/server/engine";
 import { buildState } from "@/server/state";
 import { closeTestDb, resetGames, testDb } from "../support/db";
 
@@ -18,6 +18,7 @@ beforeEach(async () => resetGames(db));
 /** Opens every hurdle right away (skips the countdown and breaks) so tests don't wait. */
 async function openNow() {
   await db.update(hurdles).set({ openedAt: sql`now() - interval '1 second'` }).where(sql`${hurdles.status} = 'ACTIVE'`);
+  await db.update(games).set({ hurdleOpensAt: sql`now() - interval '1 second'` }).where(sql`true`);
 }
 
 async function setup(names = ["Ann", "Bob"]) {
@@ -54,21 +55,31 @@ describe("a race", () => {
     expect((await guess(game.id, ann.id, 0, "slate")).status).toBe("ACTIVE");
     const a1 = await guess(game.id, ann.id, 0, "crane");
     expect(a1).toMatchObject({ status: "SOLVED", answer: "crane", pattern: "GGGGG" });
+    // Ann is done, but hurdle 2 waits for Bob.
+    await expect(submitGuess(db, game.id, ann.id, { idx: 1, row: 1, word: "light" })).rejects.toMatchObject({ code: "NOT_OPEN" });
+    expect((await findGame(db, game.code)).currentHurdle).toBe(0);
     await guess(game.id, bob.id, 0, "crane");
+    expect((await findGame(db, game.code)).currentHurdle).toBe(1);
 
-    // Hurdle 2 starts with CRANE already in row 1.
+    // Hurdle 2 starts with CRANE already in row 1, for both.
     let st = await buildState(db, game, "player", ann);
     expect(st.me!.hurdles[1].rows).toEqual([{ word: "CRANE", pattern: "BBBBB", prefilled: true }]);
     expect(st.me!.hurdles[1].answer).toBeNull(); // not revealed while active
     expect(st.words).toBeNull();
 
-    // Bob misses hurdle 2 (5 typed rows), gets the word and moves on.
+    // Ann solves; Bob misses hurdle 2 (5 typed rows), sees the word and the round moves on.
+    await guess(game.id, ann.id, 1, "light");
     for (const w of ["slate", "pious", "dumpy", "frock", "bawdy"]) await guess(game.id, bob.id, 1, w);
     st = await buildState(db, game, "player", bob);
     expect(st.me!.hurdles[1]).toMatchObject({ status: "MISSED", attempts: 6, answer: "LIGHT" });
+    expect((await findGame(db, game.code)).currentHurdle).toBe(2);
 
-    for (const [i, w] of WORDS.entries()) if (i >= 1) await guess(game.id, ann.id, i, w);
-    // Final hurdle for Ann had 4 prefilled rows.
+    for (const i of [2, 3]) {
+      await guess(game.id, ann.id, i, WORDS[i]);
+      await guess(game.id, bob.id, i, WORDS[i]);
+    }
+    // Final hurdle had 4 prefilled rows.
+    await guess(game.id, ann.id, 4, "beach");
     const [annNow] = await db.select().from(players).where(eq(players.id, ann.id));
     st = await buildState(db, game, "player", annNow);
     expect(st.me!.hurdles[4].rows.filter((r) => r.prefilled)).toHaveLength(4);
@@ -77,10 +88,10 @@ describe("a race", () => {
 
     // Others see colours only.
     const disp = await buildState(db, game, "display", null);
-    expect(JSON.stringify(disp)).not.toMatch(/proud|storm|beach/i);
+    expect(JSON.stringify(disp)).not.toMatch(/beach/i);
     expect(disp.me).toBeUndefined();
 
-    for (const [i, w] of WORDS.entries()) if (i >= 2) await guess(game.id, bob.id, i, w);
+    await guess(game.id, bob.id, 4, "beach");
     const done = await findGame(db, game.code);
     expect(done.phase).toBe("FINISHED");
     st = await buildState(db, done, "display", null);
@@ -92,6 +103,29 @@ describe("a race", () => {
     expect(st.racers[0].place).toBe(1);
   });
 
+  it("host can end a hurdle for someone who's stuck: they miss it and everyone moves on", async () => {
+    const { game, ps } = await setup(["Ann", "Bob", "Cy"]);
+    await guess(game.id, ps[0].id, 0, "crane");
+    await guess(game.id, ps[1].id, 0, "slate"); // Bob still going, Cy hasn't guessed
+    await endHurdle(db, game.id);
+    const g = await findGame(db, game.code);
+    expect(g.currentHurdle).toBe(1);
+    const st = await buildState(db, g, "display", null);
+    const by = (n: string) => st.racers.find((r) => r.name === n)!;
+    expect(by("Ann").hurdles[0].status).toBe("SOLVED");
+    expect(by("Bob").hurdles[0]).toMatchObject({ status: "MISSED", attempts: 7 });
+    expect(by("Cy").hurdles[0].status).toBe("MISSED");
+    expect(by("Cy").totalMs).toBeGreaterThanOrEqual(60000);
+    // Ending the final hurdle ends the race.
+    for (const i of [1, 2, 3]) {
+      await openNow();
+      await endHurdle(db, game.id);
+    }
+    await openNow();
+    await endHurdle(db, game.id);
+    expect((await findGame(db, game.code)).phase).toBe("FINISHED");
+  });
+
   it("rejects non-words, wrong rows, double submits and guesses during a break", async () => {
     const { game, ps } = await setup(["Solo"]);
     const me = ps[0];
@@ -101,7 +135,7 @@ describe("a race", () => {
     expect(await submitGuess(db, game.id, me.id, { idx: 0, row: 0, word: "slate" })).toEqual(first);
     await expect(submitGuess(db, game.id, me.id, { idx: 0, row: 3, word: "crane" })).rejects.toMatchObject({ code: "CONFLICT" });
     await submitGuess(db, game.id, me.id, { idx: 0, row: 1, word: "crane" });
-    // Next hurdle is in its 3-second break.
+    // Next hurdle is in its countdown.
     await expect(submitGuess(db, game.id, me.id, { idx: 1, row: 1, word: "light" })).rejects.toMatchObject({ code: "NOT_OPEN" });
   });
 
@@ -117,7 +151,7 @@ describe("a race", () => {
 
   it("two players finishing at the same moment still ends the race", async () => {
     const { game, ps } = await setup();
-    for (const p of ps) for (let i = 0; i < 4; i++) await guess(game.id, p.id, i, WORDS[i]);
+    for (let i = 0; i < 4; i++) for (const p of ps) await guess(game.id, p.id, i, WORDS[i]);
     await Promise.all(ps.map((p) => submitGuess(db, game.id, p.id, { idx: 4, row: 4, word: "beach" })));
     expect((await findGame(db, game.code)).phase).toBe("FINISHED");
   });
