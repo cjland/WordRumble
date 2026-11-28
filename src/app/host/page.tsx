@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Logo } from "@/components/ui";
+import { CrossedFlags, Flag, Logo } from "@/components/ui";
 import { api, ApiClientError } from "@/lib/client/api";
 import type { Scoring } from "@/lib/rules";
 
@@ -188,8 +188,8 @@ function CreateRace() {
 
   return (
     <form className="panel relative flex flex-col gap-5 overflow-hidden rounded-3xl p-5 sm:p-7" onSubmit={create}>
-      <div className="pointer-events-none absolute -top-2 right-3 text-7xl opacity-90 drop-shadow-[0_0_20px_rgba(244,193,79,0.45)]" aria-hidden>
-        🏁
+      <div className="pointer-events-none absolute top-3 right-4 drop-shadow-[0_0_22px_rgba(244,193,79,0.5)]">
+        <CrossedFlags size={96} />
       </div>
       <div>
         <h1 className="font-display text-4xl font-bold">Create a New Race</h1>
@@ -268,7 +268,7 @@ function CreateRace() {
 
       {error && <p className="text-bad">{error}</p>}
       <button className="btn btn-primary py-4 text-2xl" disabled={busy}>
-        🏁 Create race
+        <Flag size={24} /> Create race
       </button>
     </form>
   );

@@ -141,7 +141,7 @@ test("host, TV and two phones race through all five hurdles", async ({ browser }
   await expect(ann.getByText("2 tries left")).toBeVisible();
   await shot(ann, "phone-final");
   await typeWord(ann, "beach");
-  await expect(ann.getByText("Finished! 🏁")).toBeVisible();
+  await expect(ann.getByRole("heading", { name: "Finished!" })).toBeVisible();
   await expect(ann.getByText("Waiting for Bob…")).toBeVisible();
   await shot(ann, "phone-finished-waiting");
 
@@ -298,4 +298,56 @@ test("just phones: host plays on their phone, pauses and continues; BLANK key pl
   // Kid is 1st on this hurdle (fewest tries).
   await expect(kid.getByText("1st").first()).toBeVisible();
   await shot(kid, "phone-round-done-tries");
+});
+
+test("no page scrolls sideways, and the dashboard doesn't shift between tabs", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const ctx = await browser.newContext({ viewport: { width: 1100, height: 700 } });
+  const host = await ctx.newPage();
+  await hostSignIn(host);
+
+  // Races and History tabs keep the same width.
+  const panelBox = async () => (await host.locator("main").boundingBox())!;
+  const racesBox = await panelBox();
+  await host.getByRole("button", { name: /History/ }).click();
+  await expect(host.getByRole("heading", { name: "Race history" })).toBeVisible();
+  const historyBox = await panelBox();
+  expect(Math.abs(historyBox.x - racesBox.x)).toBeLessThan(1);
+  expect(Math.abs(historyBox.width - racesBox.width)).toBeLessThan(1);
+  await host.getByRole("button", { name: /Races/ }).click();
+
+  // A TV race with demo players, ended right away (nobody finished anything).
+  await host.getByText("With a TV").click();
+  await host.getByRole("button", { name: /Create race/ }).click();
+  await expect(host).toHaveURL(/\/host\/[A-Z0-9]{6}$/);
+  const code = host.url().split("/").pop()!;
+  await host.getByRole("button", { name: /Add 3 demo players/ }).click();
+  await expect(host.getByText("3 of 3 ready")).toBeVisible();
+  await host.getByRole("button", { name: /Start the race/ }).click();
+  host.once("dialog", (d) => d.accept());
+  await host.getByRole("button", { name: /End race now/ }).click();
+  await expect(host.getByText(/wins!/)).toBeVisible();
+  await expect(host.getByText("0.0s")).toHaveCount(0);
+
+  const noSideScroll = async (page: Page, label: string) => {
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(over, `${label} scrolls sideways by ${over}px`).toBeLessThanOrEqual(0);
+    const scrollers = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>("*")].filter((el) => el.scrollWidth > el.clientWidth + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowX)).length,
+    );
+    expect(scrollers, `${label} has a sideways scrollbar inside`).toBe(0);
+  };
+  for (const width of [360, 390, 768, 1100, 1920]) {
+    await host.setViewportSize({ width, height: 900 });
+    await host.waitForTimeout(200);
+    await noSideScroll(host, `host results @${width}`);
+    await host.goto("/host");
+    await noSideScroll(host, `dashboard @${width}`);
+    await host.goBack();
+    await expect(host.getByText(/wins!/)).toBeVisible();
+  }
+  const tv = await ctx.newPage();
+  await tv.goto(`/display/${code}?key=${encodeURIComponent((await (await host.request.get(`/api/games/${code}/state?view=host`)).json()).host.displayKey)}`);
+  await expect(tv.getByText(/wins!/)).toBeVisible();
+  await noSideScroll(tv, "TV results");
 });

@@ -7,7 +7,7 @@ import { Board } from "@/components/Board";
 import { FinalResults } from "@/components/FinalResults";
 import { HowToPlay } from "@/components/HowToPlay";
 import { Standings } from "@/components/Standings";
-import { Countdown, HurdleTrack, Logo, MiniGrid, Piece, QR, hurdleName, stillGoing, useConfetti } from "@/components/ui";
+import { Countdown, Flag, HurdleTrack, Logo, MiniGrid, Piece, QR, hurdleName, stillGoing, useConfetti } from "@/components/ui";
 import { useGameState, useServerNow } from "@/hooks/useGameState";
 import { api, ApiClientError, joinUrlFor, prettyUrl } from "@/lib/client/api";
 import type { GameStateDTO, MyHurdleDTO } from "@/lib/dto";
@@ -345,6 +345,7 @@ function HostBar({ state, now, onChange }: { state: GameStateDTO; now: number; o
           ⏭ End hurdle
         </button>
       )}
+      <WatchBotsLink state={state} className="btn btn-ghost min-h-9 px-3 py-1 text-sm" short />
       <button
         className="btn btn-danger min-h-9 px-3 py-1 text-sm"
         disabled={busy}
@@ -354,6 +355,16 @@ function HostBar({ state, now, onChange }: { state: GameStateDTO; now: number; o
       </button>
       {msg && <span className="text-bad w-full text-center">{msg}</span>}
     </div>
+  );
+}
+
+/** Opens the "watch the demo players" screen in a new tab (only when there are demo players). */
+function WatchBotsLink({ state, className, short }: { state: GameStateDTO; className: string; short?: boolean }) {
+  if (!state.racers.some((r) => r.isBot)) return null;
+  return (
+    <a href={`/host/${state.code}/bots`} target="_blank" rel="noopener" className={className}>
+      👀 {short ? "Watch bots" : "Watch demo players"}
+    </a>
   );
 }
 
@@ -406,13 +417,14 @@ function Lobby({ state, me, onChange, readOnly, host }: { state: GameStateDTO; m
       {host ? (
         <div className="mt-3 flex w-full max-w-xs flex-col gap-2">
           <button className="btn btn-primary py-4 text-xl" disabled={hostBusy || ready === 0} onClick={() => act({ action: "start" })}>
-            🏁 Start the race ({ready} ready)
+            <Flag size={24} /> Start the race ({ready} ready)
           </button>
           {state.host?.demoTools && (
             <button className="btn btn-ghost text-sm" disabled={hostBusy} onClick={() => act({ action: "demo" })}>
               + Add 3 demo players
             </button>
           )}
+          <WatchBotsLink state={state} className="btn btn-ghost text-sm" />
           {msg && <p className="text-bad text-center text-sm">{msg}</p>}
         </div>
       ) : (
@@ -463,7 +475,9 @@ function FinishedWaiting({ state, me }: { state: GameStateDTO; me: Me }) {
   return (
     <div className="flex flex-col items-center gap-4 p-4 text-center">
       <HurdleTrack statuses={me.hurdles.map((h) => h.status)} size={42} />
-      <h1 className="font-display text-4xl font-bold">Finished! 🏁</h1>
+      <h1 className="font-display text-4xl font-bold">
+        Finished! <Flag size={34} />
+      </h1>
       <MyRoundResult state={state} me={me} idx={HURDLE_COUNT - 1} />
       <p className="text-muted">Waiting for {left.length === 1 ? left[0].name : `${left.length} more racers`}…</p>
       <Standings state={state} meId={me.id} subtitle="Final hurdle in progress" />

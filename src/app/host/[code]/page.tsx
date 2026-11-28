@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { FinalResults } from "@/components/FinalResults";
 import { Standings } from "@/components/Standings";
-import { Logo, Piece, QR, RaceBoard, hurdleName, stillGoing } from "@/components/ui";
+import { Flag, Logo, Piece, QR, RaceBoard, hurdleName, stillGoing } from "@/components/ui";
 import { useGameState, useServerNow } from "@/hooks/useGameState";
 import { api, ApiClientError, joinUrlFor, prettyUrl } from "@/lib/client/api";
 import type { GameStateDTO } from "@/lib/dto";
@@ -115,7 +115,7 @@ export default function HostConsole() {
               ))}
             </ul>
             <button className="btn btn-go mt-2 py-4 text-2xl" disabled={busy || ready === 0} onClick={() => act({ action: "start" })}>
-              Start the race 🏁
+              <Flag size={26} /> Start the race
             </button>
             {state.host.customWords && <p className="text-muted text-sm">You typed the words for this race, so sit this one out!</p>}
           </div>
@@ -142,7 +142,7 @@ export default function HostConsole() {
 
       {state.phase === "FINISHED" && (
         <div className="flex flex-col gap-4">
-          <FinalResults state={state} />
+          <FinalResults state={state} wide />
           <button
             className="btn btn-primary self-start text-xl"
             disabled={busy}

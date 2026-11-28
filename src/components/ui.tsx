@@ -4,7 +4,7 @@ import { useEffect, useId, useState } from "react";
 import QRCode from "qrcode";
 import type { HurdleStatus, PublicHurdleDTO, RacerDTO } from "@/lib/dto";
 import { pieceEmoji } from "@/lib/pieces";
-import { HURDLE_COUNT, formatMs, formatScore, ordinal, type Scoring } from "@/lib/rules";
+import { HURDLE_COUNT, formatScore, ordinal, type Scoring } from "@/lib/rules";
 
 /* ---------- Hurdle icons ---------- */
 
@@ -347,7 +347,7 @@ export function RaceBoard({ racers, big, scoring = "time" }: { racers: RacerDTO[
               ))}
             </div>
             <div className="hidden sm:block">{cur ? <MiniGrid h={cur} size={mini} /> : <div style={{ width: mini * 5 + 8 }} />}</div>
-            <div className={`w-32 text-right font-mono font-bold tabular-nums ${big ? (roomy ? "text-5xl" : "text-3xl") : "text-lg"} ${r.finished ? "text-good" : ""}`}>
+            <div className={`${big ? "w-32" : "w-16 sm:w-24"} shrink-0 text-right font-mono font-bold tabular-nums ${big ? (roomy ? "text-5xl" : "text-3xl") : "text-base sm:text-lg"} ${r.finished ? "text-good" : ""}`}>
               {formatScore(scoring, r.score)}
             </div>
           </div>
@@ -357,64 +357,44 @@ export function RaceBoard({ racers, big, scoring = "time" }: { racers: RacerDTO[
   );
 }
 
-/* ---------- Final results ---------- */
+/* ---------- Flags ---------- */
 
-export function ResultsTable({ racers, words, big }: { racers: RacerDTO[]; words: string[] | null; big?: boolean }) {
-  const list = racers.filter((r) => r.racing);
+function FlagShape({ x, flip }: { x: number; flip?: boolean }) {
+  const cells = [];
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) if ((r + c) % 2 === 0) cells.push(<rect key={`${r}${c}`} x={c * 5} y={r * 5} width="5" height="5" fill="#111827" />);
   return (
-    <div className="overflow-x-auto">
-      <table className={`w-full border-separate border-spacing-y-1 ${big ? "text-2xl" : "text-sm"}`}>
-        <thead className="text-muted">
-          <tr>
-            <th className="px-2 text-left font-normal">Place</th>
-            <th className="px-2 text-left font-normal">Player</th>
-            {Array.from({ length: HURDLE_COUNT }, (_, i) => (
-              <th key={i} className="px-2 text-center font-normal">
-                {i === HURDLE_COUNT - 1 ? "Final" : `#${i + 1}`}
-                {words && <div className="font-mono text-xs tracking-widest text-white/70">{words[i]}</div>}
-              </th>
-            ))}
-            <th className="px-2 text-right font-normal">Tries</th>
-            <th className="px-2 text-right font-normal">Total</th>
-          </tr>
-        </thead>
-        <tbody>
-          {list.map((r) => (
-            <tr key={r.id} className="bg-white/5">
-              <td className="rounded-l-lg px-2 py-1.5 font-bold">{placeBadge(r.place)}</td>
-              <td className="px-2 py-1.5">
-                <span className="mr-2">
-                  <Piece id={r.piece} size={big ? 28 : 18} />
-                </span>
-                {r.name}
-                {!r.finished && <span className="text-muted ml-2 text-xs">(didn&apos;t finish)</span>}
-              </td>
-              {r.hurdles.map((h) => (
-                <td key={h.idx} className="px-2 py-1.5 text-center tabular-nums">
-                  {h.status === "SOLVED" ? (
-                    <span>
-                      {formatMs(h.ms ?? 0)}
-                      <span className="text-muted block text-xs">
-                        {h.attempts} {h.attempts === 1 ? "try" : "tries"}
-                      </span>
-                    </span>
-                  ) : h.status === "MISSED" ? (
-                    <span className="text-bad">
-                      ✗ {formatMs(h.ms ?? 0)}
-                      <span className="block text-xs">+penalty</span>
-                    </span>
-                  ) : (
-                    <span className="text-muted">–</span>
-                  )}
-                </td>
-              ))}
-              <td className="px-2 py-1.5 text-right tabular-nums">{r.attempts}</td>
-              <td className="rounded-r-lg px-2 py-1.5 text-right font-mono font-bold tabular-nums">{formatMs(r.totalMs)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <g transform={`translate(${x} 0) ${flip ? "scale(-1 1)" : ""}`}>
+      <g transform="rotate(-24 0 40)">
+        <rect x="-1.5" y="2" width="3" height="40" rx="1.5" fill="#c9d3ea" />
+        <g transform="translate(1.5 3)">
+          <rect width="25" height="20" rx="2" fill="#f5f7ff" />
+          {cells}
+        </g>
+      </g>
+    </g>
+  );
+}
+
+/** Crossed chequered flags (drawn, so they look the same on every phone and PC). */
+export function CrossedFlags({ size = 64, className = "" }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size * 0.8} viewBox="-6 -4 62 50" className={className} aria-hidden>
+      <FlagShape x={14} flip />
+      <FlagShape x={36} />
+    </svg>
+  );
+}
+
+/** A single small chequered flag for buttons and headings. */
+export function Flag({ size = 22 }: { size?: number }) {
+  const cells = [];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) if ((r + c) % 2 === 0) cells.push(<rect key={`${r}${c}`} x={4 + c * 4} y={3 + r * 4} width="4" height="4" fill="#111827" />);
+  return (
+    <svg width={size} height={size} viewBox="0 0 22 22" aria-hidden className="inline-block align-[-0.15em]">
+      <rect x="2" y="2" width="2" height="19" rx="1" fill="currentColor" />
+      <rect x="4" y="3" width="16" height="12" rx="1.5" fill="#f5f7ff" />
+      {cells}
+    </svg>
   );
 }
 
