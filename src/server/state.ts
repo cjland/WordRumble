@@ -104,9 +104,10 @@ export async function buildState(db: DB, game: Game, view: View, me: Player | nu
   return state;
 }
 
-function buildMe(game: Game, me: Player, mine: Hurdle[], rowsBy: Map<string, Guess[]>, over: boolean): MeDTO {
+function buildMe(game: Game, me: Player, mine: Hurdle[], rowsBy: Map<string, Guess[]>, over: boolean): MeDTO & { isBot: boolean } {
   return {
     id: me.id,
+    isBot: me.isBot,
     name: me.displayName,
     piece: me.piece,
     ready: Boolean(me.readyAt),

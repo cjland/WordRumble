@@ -159,3 +159,46 @@ test("demo bots race on their own", async ({ browser }) => {
   await expect(host.getByText("Final results")).toBeVisible({ timeout: 220_000 });
   await expect(host.locator("tbody tr")).toHaveCount(3);
 });
+
+test("host can watch each demo player's phone, but not real players", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const host = await ctx.newPage();
+  await host.goto("/host");
+  await host.getByLabel("Host password").fill(process.env.HOST_PASSWORD ?? "local-host-password");
+  await host.getByRole("button", { name: "Sign in" }).click();
+  await host.getByRole("button", { name: "Create race" }).click();
+  await expect(host).toHaveURL(/\/host\/[A-Z0-9]{6}$/);
+  const code = host.url().split("/").pop()!;
+
+  // A real player joins (not ready, so they won't race).
+  const real = await (await browser.newContext()).newPage();
+  await real.goto(`/join/${code}`);
+  await real.getByLabel("Your name").fill("Real Ruth");
+  await real.getByRole("button", { name: "Join the race" }).click();
+  await expect(real.getByRole("button", { name: "I'm ready!" })).toBeVisible();
+
+  await host.getByRole("button", { name: /Add 3 demo players/ }).click();
+  await expect(host.getByRole("link", { name: /Watch demo players/ })).toBeVisible();
+  const watch = await ctx.newPage();
+  await watch.goto(`/host/${code}/bots`);
+  await expect(watch.locator("iframe")).toHaveCount(3);
+  await expect(watch.getByText("Real Ruth")).toHaveCount(0);
+
+  // The bot view of a real player is refused.
+  const state = await host.request.get(`/api/games/${code}/state?view=host`);
+  const realId = ((await state.json()) as { racers: { id: string; name: string }[] }).racers.find((r) => r.name === "Real Ruth")!.id;
+  const peek = await host.request.get(`/api/games/${code}/state?view=bot&playerId=${realId}`);
+  expect(peek.status()).toBe(404);
+
+  // Start without the unready real player.
+  host.once("dialog", (d) => d.accept());
+  await host.getByRole("button", { name: /Start the race/ }).click();
+
+  // Each phone shows its own board and, soon, guessed letters.
+  const first = watch.frameLocator("iframe").first();
+  await expect(first.getByText("Hurdle 1", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(first.locator(".tile[data-mark]").first()).toBeVisible({ timeout: 40_000 });
+  await expect(first.getByRole("button", { name: "Enter" })).toBeDisabled();
+  if (process.env.SHOTS_DIR) await watch.screenshot({ path: `${process.env.SHOTS_DIR}/watch-bots.png` });
+});

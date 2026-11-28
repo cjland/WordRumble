@@ -73,6 +73,6 @@ export type GameStateDTO = {
   nextCode: string | null;
   /** For the TV/host: the rematch's display key, so the TV can follow along. */
   nextDisplayKey?: string;
-  me?: MeDTO;
+  me?: MeDTO & { isBot?: boolean };
   host?: { displayKey: string; customWords: boolean; demoTools: boolean };
 };

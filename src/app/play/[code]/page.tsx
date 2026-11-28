@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { Board } from "@/components/Board";
 import { HowToPlay } from "@/components/HowToPlay";
 import { Countdown, HurdleTrack, Logo, Piece, ResultsTable, placeBadge, useConfetti } from "@/components/ui";
@@ -15,36 +15,62 @@ import { HURDLE_COUNT, formatMs, ordinal } from "@/lib/rules";
 const LINGER_MS = 1300;
 
 export default function PlayPage() {
+  return (
+    <Suspense>
+      <Play />
+    </Suspense>
+  );
+}
+
+function Play() {
   const { code } = useParams<{ code: string }>();
   const router = useRouter();
-  const { state, error, offsetMs, refresh } = useGameState(`/api/games/${code}/state?view=player`);
+  // ?watch=<id>: the host watching a demo player's phone (read-only).
+  const watch = useSearchParams().get("watch");
+  const url = watch
+    ? `/api/games/${code}/state?view=bot&playerId=${encodeURIComponent(watch)}`
+    : `/api/games/${code}/state?view=player`;
+  const { state, error, offsetMs, refresh } = useGameState(url);
   const now = useServerNow(offsetMs, state?.phase === "RACING", 100);
 
   useEffect(() => {
-    if (error && (error.status === 401 || error.status === 403)) router.replace(`/join/${code}`);
-  }, [error, code, router]);
+    if (!watch && error && (error.status === 401 || error.status === 403)) router.replace(`/join/${code}`);
+  }, [error, code, router, watch]);
 
   if (!state || !state.me) {
     return (
       <main className="stage flex items-center justify-center p-6">
-        <p className="text-muted">{error && error.status === 404 ? error.message : "Loading…"}</p>
+        <p className="text-muted">{error && (error.status === 404 || watch) ? error.message : "Loading…"}</p>
       </main>
     );
   }
   const me = state.me;
+  const readOnly = Boolean(watch);
 
-  if (state.phase === "LOBBY") return <Lobby state={state} me={me} onChange={refresh} />;
+  if (state.phase === "LOBBY") return <Lobby state={state} me={me} onChange={refresh} readOnly={readOnly} />;
 
   const startsAt = state.raceStartsAt ? new Date(state.raceStartsAt).getTime() : 0;
   if (state.phase === "RACING" && me.racing && now > 0 && now < startsAt) return <Countdown ms={startsAt - now} />;
 
   if (!me.racing) return <Spectator state={state} />;
-  if (me.finishedAt || state.phase !== "RACING") return <Finished state={state} me={me} />;
+  if (me.finishedAt || state.phase !== "RACING") return <Finished state={state} me={me} readOnly={readOnly} />;
 
-  return <Racing state={state} me={me} now={now} onChange={refresh} />;
+  return <Racing state={state} me={me} now={now} onChange={refresh} readOnly={readOnly} />;
 }
 
-function Racing({ state, me, now, onChange }: { state: GameStateDTO; me: MeDTO; now: number; onChange: () => void }) {
+function Racing({
+  state,
+  me,
+  now,
+  onChange,
+  readOnly,
+}: {
+  state: GameStateDTO;
+  me: MeDTO;
+  now: number;
+  onChange: () => void;
+  readOnly: boolean;
+}) {
   const active = me.hurdles.find((h) => h.status === "ACTIVE");
   const prev = active && active.idx > 0 ? me.hurdles[active.idx - 1] : null;
   const prevEnd = prev?.endedAt ? new Date(prev.endedAt).getTime() : 0;
@@ -69,7 +95,7 @@ function Racing({ state, me, now, onChange }: { state: GameStateDTO; me: MeDTO; 
       {onBreak && prev ? (
         <BreakCard prev={prev} next={active!} ms={opensAt - now} penaltySeconds={state.penaltySeconds} />
       ) : shown ? (
-        <Board key={shown.idx} code={state.code} hurdle={shown} now={now} onChange={onChange} />
+        <Board key={shown.idx} code={state.code} hurdle={shown} now={now} onChange={onChange} readOnly={readOnly} />
       ) : (
         <p className="text-muted p-6 text-center">Loading your next hurdle…</p>
       )}
@@ -154,7 +180,7 @@ function BreakCard({ prev, next, ms, penaltySeconds }: { prev: MyHurdleDTO; next
   );
 }
 
-function Lobby({ state, me, onChange }: { state: GameStateDTO; me: MeDTO; onChange: () => void }) {
+function Lobby({ state, me, onChange, readOnly }: { state: GameStateDTO; me: MeDTO; onChange: () => void; readOnly: boolean }) {
   const [busy, setBusy] = useState(false);
   const toggle = async () => {
     setBusy(true);
@@ -172,14 +198,16 @@ function Lobby({ state, me, onChange }: { state: GameStateDTO; me: MeDTO; onChan
       <div className="mt-6 flex flex-col items-center">
         <Piece id={me.piece} size={64} />
         <div className="font-display mt-2 text-2xl font-bold">{me.name}</div>
-        <Link href={`/join/${state.code}?edit=1`} className="text-muted text-sm underline">
-          Change name or piece
-        </Link>
+        {!readOnly && (
+          <Link href={`/join/${state.code}?edit=1`} className="text-muted text-sm underline">
+            Change name or piece
+          </Link>
+        )}
       </div>
       <button
         type="button"
         onClick={toggle}
-        disabled={busy}
+        disabled={busy || readOnly}
         className={`btn mt-8 w-full max-w-xs py-5 text-2xl ${me.ready ? "btn-ghost" : "btn-go"}`}
         aria-pressed={me.ready}
       >
@@ -223,11 +251,11 @@ function Spectator({ state }: { state: GameStateDTO }) {
   );
 }
 
-function Finished({ state, me }: { state: GameStateDTO; me: MeDTO }) {
+function Finished({ state, me, readOnly }: { state: GameStateDTO; me: MeDTO; readOnly: boolean }) {
   const mine = state.racers.find((r) => r.id === me.id);
   const over = state.phase !== "RACING";
   const stillRacing = state.racers.filter((r) => r.racing && !r.finished).length;
-  useConfetti(Boolean(over && mine?.place === 1));
+  useConfetti(Boolean(over && mine?.place === 1 && !readOnly));
   return (
     <main className="stage flex min-h-dvh flex-col items-center p-5 text-center">
       <HurdleTrack statuses={me.hurdles.map((h) => h.status)} size={34} />
@@ -255,7 +283,7 @@ function Finished({ state, me }: { state: GameStateDTO; me: MeDTO }) {
         ))}
       </div>
 
-      <Rematch state={state} />
+      {!readOnly && <Rematch state={state} />}
 
       <div className="mt-6 w-full max-w-2xl">
         <ResultsTable racers={state.racers} words={state.words} />

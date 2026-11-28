@@ -58,9 +58,16 @@ export default function HostConsole() {
         <div className="text-muted">
           {state.title} · <span className="font-mono font-bold text-white">{state.code}</span>
         </div>
-        <a href={displayUrl} target="_blank" rel="noopener" className="btn btn-ghost text-base">
-          📺 Open TV display
-        </a>
+        <div className="flex flex-wrap gap-2">
+          {state.racers.some((r) => r.isBot) && (
+            <a href={`/host/${state.code}/bots`} target="_blank" rel="noopener" className="btn btn-ghost text-base">
+              👀 Watch demo players
+            </a>
+          )}
+          <a href={displayUrl} target="_blank" rel="noopener" className="btn btn-ghost text-base">
+            📺 Open TV display
+          </a>
+        </div>
       </div>
       {msg && (
         <p className="text-bad" role="alert">

@@ -18,11 +18,14 @@ export function Board({
   hurdle,
   now,
   onChange,
+  readOnly = false,
 }: {
   code: string;
   hurdle: MyHurdleDTO;
   now: number;
   onChange: () => void;
+  /** Watching someone else's phone: no typing, new rows flip in as they arrive. */
+  readOnly?: boolean;
 }) {
   const [typed, setTyped] = useState("");
   const [local, setLocal] = useState<Record<string, RowDTO>>({});
@@ -46,7 +49,17 @@ export function Board({
   const typedCount = rows.filter((r) => !r.prefilled).length;
   const done = rows.some((r) => r.pattern === SOLVED) || typedCount >= hurdle.typedAllowed || hurdle.status !== "ACTIVE";
   const notOpen = hurdle.openedAt ? new Date(hurdle.openedAt).getTime() > now : true;
-  const locked = busy || done || notOpen;
+  const locked = readOnly || busy || done || notOpen;
+
+  // When watching, flip each new row in once as it shows up from the server.
+  const newestKey = rows.length ? `${hurdle.idx}:${rows.length - 1}` : null;
+  const [seenKey, setSeenKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (!readOnly || !newestKey || newestKey === seenKey) return;
+    const t = setTimeout(() => setSeenKey(newestKey), 1200);
+    return () => clearTimeout(t);
+  }, [readOnly, newestKey, seenKey]);
+  const flipping = readOnly ? (newestKey !== seenKey ? newestKey : null) : flipKey;
 
   const flash = useCallback((msg: string) => {
     setToast(msg);
@@ -112,6 +125,7 @@ export function Board({
   );
 
   useEffect(() => {
+    if (readOnly) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
@@ -122,7 +136,7 @@ export function Board({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [press]);
+  }, [press, readOnly]);
 
   useEffect(() => {
     if (!shake) return;
@@ -163,7 +177,7 @@ export function Board({
                 letters={row.word}
                 pattern={row.pattern}
                 prefilled={row.prefilled}
-                flip={flipKey === `${hurdle.idx}:${r}`}
+                flip={flipping === `${hurdle.idx}:${r}` && !row.prefilled}
                 win={won && row.pattern === SOLVED}
                 size={tile}
               />
