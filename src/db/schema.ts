@@ -29,6 +29,10 @@ export type GameSettings = {
   scoring?: Scoring;
   /** For "triesTime": seconds added per try. */
   secondsPerTry?: number;
+  /** BLANK key for placing letters (default on). */
+  blankKey?: boolean;
+  /** Everyone gets the same words (default). When false, each racer gets their own five words. */
+  sameWords?: boolean;
 };
 
 export const games = pgTable(
@@ -87,6 +91,8 @@ export const players = pgTable(
     finishedAt: ts("finished_at"),
     /** Matches games.ready_token once this player has tapped Ready for the current check. */
     readyToken: text("ready_token"),
+    /** This racer's own five words when the game gives everyone different words (else null). */
+    words: text("words").array(),
     joinedAt: ts("joined_at").notNull().defaultNow(),
   },
   (t) => [

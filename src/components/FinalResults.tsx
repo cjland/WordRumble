@@ -28,7 +28,7 @@ export function FinalResults({ state, meId, big = false, wide = false }: { state
             status={hero?.hurdles[i]?.status === "SOLVED" || hero?.hurdles[i]?.status === "MISSED" ? hero.hurdles[i].status : "PENDING"}
             final={i === HURDLE_COUNT - 1}
             number={i + 1}
-            size={big ? 56 : 34}
+            size={big ? 72 : 50}
           />
         ))}
       </div>
@@ -94,6 +94,9 @@ export function FinalResults({ state, meId, big = false, wide = false }: { state
                 {r.hurdles.map((h) => (
                   <td key={h.idx} className={`${big ? "px-1.5" : "px-0.5 sm:px-1.5"} py-2 text-center tabular-nums`}>
                     {h.status === "SOLVED" ? formatMs(h.ms ?? 0) : h.status === "MISSED" ? <span className="text-bad font-bold">{big ? "missed" : "✗"}</span> : "–"}
+                    {!state.sameWords && h.word && (
+                      <span className={`text-muted block truncate font-bold ${big ? "text-base" : "text-[9px] sm:text-[11px]"}`}>{h.word}</span>
+                    )}
                   </td>
                 ))}
                 <td className={`${big ? "" : "rounded-r-xl"} px-1 py-2 text-right font-bold tabular-nums sm:px-2 ${r.place === 1 ? "text-accent" : ""}`}>

@@ -161,7 +161,9 @@ function CreateRace() {
   const router = useRouter();
   const [title, setTitle] = useState("Word Rumble");
   const [penalty, setPenalty] = useState(60);
-  const [custom, setCustom] = useState(false);
+  const [wordMode, setWordMode] = useState<"same" | "different" | "custom">("same");
+  const custom = wordMode === "custom";
+  const [blankKey, setBlankKey] = useState(true);
   const [words, setWords] = useState(["", "", "", "", ""]);
   const [scoring, setScoring] = useState<Scoring>("time");
   const [secondsPerTry, setSecondsPerTry] = useState(10);
@@ -176,7 +178,15 @@ function CreateRace() {
     try {
       const r = await api<{ code: string }>("/api/games", {
         method: "POST",
-        body: { title, penaltySeconds: penalty, words: custom ? words : null, scoring, secondsPerTry },
+        body: {
+          title,
+          penaltySeconds: penalty,
+          words: custom ? words : null,
+          scoring,
+          secondsPerTry,
+          blankKey,
+          sameWords: wordMode !== "different",
+        },
       });
       // Just phones: the host plays on this phone and runs the game from it.
       router.push(phonesOnly && !custom ? `/join/${r.code}` : `/host/${r.code}`);
@@ -245,10 +255,11 @@ function CreateRace() {
       </fieldset>
 
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1.5 font-semibold">Word list</legend>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Choice name="words" checked={!custom} onSelect={() => setCustom(false)} icon="🎲" title="Pick 5 random words for me" />
-          <Choice name="words" checked={custom} onSelect={() => setCustom(true)} icon="✏️" title="I'll type the 5 words" sub="(then don't play)" />
+        <legend className="mb-1.5 font-semibold">Words</legend>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Choice name="words" checked={wordMode === "same"} onSelect={() => setWordMode("same")} icon="🎲" title="Same words" sub="Everyone gets the same 5" />
+          <Choice name="words" checked={wordMode === "different"} onSelect={() => setWordMode("different")} icon="🔀" title="Different words" sub="Each player gets their own 5" />
+          <Choice name="words" checked={wordMode === "custom"} onSelect={() => setWordMode("custom")} icon="✏️" title="I'll type the 5 words" sub="(then don't play)" />
         </div>
         {custom && (
           <div className="mt-2 grid grid-cols-5 gap-2">
@@ -264,6 +275,14 @@ function CreateRace() {
             ))}
           </div>
         )}
+      </fieldset>
+
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1.5 font-semibold">BLANK key</legend>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Choice name="blank" checked={blankKey} onSelect={() => setBlankKey(true)} icon="⬜" title="On" sub="Skip a square or tap one to place letters" />
+          <Choice name="blank" checked={!blankKey} onSelect={() => setBlankKey(false)} icon="⌨️" title="Off" sub="Type letters in order" />
+        </div>
       </fieldset>
 
       {error && <p className="text-bad">{error}</p>}

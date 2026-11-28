@@ -13,6 +13,8 @@ export type PublicHurdleDTO = {
   /** One pattern per row ("GYBBB"); prefilled rows included. */
   patterns: string[];
   prefilledRows: number;
+  /** This racer's word for the hurdle, once everyone is past it (or the race is over). */
+  word: string | null;
 };
 
 export type RacerDTO = {
@@ -76,6 +78,10 @@ export type GameStateDTO = {
   penaltySeconds: number;
   scoring: "time" | "tries" | "triesTime";
   secondsPerTry: number;
+  /** BLANK key shown on the keyboard. */
+  blankKey: boolean;
+  /** Everyone has the same words (false = each racer has their own). */
+  sameWords: boolean;
   /** Paused by the host (clock stopped, boards locked). */
   paused: boolean;
   /** A ready check in progress: start the next hurdle, or continue after a pause. */

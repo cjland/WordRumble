@@ -107,7 +107,7 @@ function Lobby({ state }: { state: GameStateDTO }) {
           {state.racers.length === 0 && <p className="text-muted text-2xl">Nobody yet. Grab your phone!</p>}
         </div>
         <div className="mt-auto">
-          <HowToPlay penaltySeconds={state.penaltySeconds} big />
+          <HowToPlay penaltySeconds={state.penaltySeconds} blankKey={state.blankKey} sameWords={state.sameWords} big />
         </div>
       </div>
     </div>

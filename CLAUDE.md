@@ -3,10 +3,10 @@
 A family word-race game. Everyone scans a QR code on their phone, enters a name, taps **I'm ready**, and then races through the same five word puzzles ("hurdles") at the same time. The TV shows the live race; the host runs it from a separate screen. No accounts, emails or installs. Same stack and patterns as Family Face-Off.
 
 ## Rules (one race)
-- 5 hurdles. Every player gets the same 5 secret five-letter words, chosen per game (random from the answer list, or typed by the host).
+- 5 hurdles of secret five-letter words. Host picks: **same words** for everyone (random, default), **different words** (each racer gets their own five, stored in players.words at race start), or **typed** by the host (same for everyone; not combinable with different words).
 - Each hurdle is a 6-row grid. Green = right letter, right spot; yellow = in the word, wrong spot; gray = not in the word (standard duplicate-letter handling).
 - Hurdles 2–4: the previous hurdle's answer is filled in as row 1 (already scored). Final hurdle (5): all four earlier answers fill rows 1–4, leaving 2 rows.
-- Only typed guesses count as tries. Guesses must be full, valid words. A BLANK key (and tapping a square, arrows, space) only positions letters while typing.
+- Only typed guesses count as tries. Guesses must be full, valid words. Optional BLANK key (host setting, default on): BLANK, tapping a square, arrows and space only position letters while typing. Off = letters type in order.
 - Missed hurdle (all rows used): the word is revealed, it counts as missed, tries = rows available + 1, and a time penalty is added (default +60 s, host 0–180). The player moves on with everyone.
 - Synchronized rounds: everyone starts each hurdle at the same server time. When every racer has solved or missed it, the game runs a ready check: each racer taps Ready; when all have (or the host presses Start now), the next hurdle opens after a 3-second countdown.
 - End of each hurdle: each player sees their place on that hurdle, tries and time, plus the "Who's Winning?" standings.
@@ -26,7 +26,7 @@ A family word-race game. Everyone scans a QR code on their phone, enters a name,
 - `/play/[code]` lobby "I'm ready!" (and undo), how to play, countdown, the board (hurdle icons, grid, on-screen + physical keyboard, flip animation, shake on invalid word, toast messages), waiting card (my result + this hurdle's results + who's still going), next-hurdle countdown, finished screen with splits and live place, final results.
 
 ## Look and feel
-Dark navy background, white-bordered empty tiles, green / gold-yellow / slate-gray tiles, rounded slate-blue keyboard keys that take on letter colours, a row of 5 glossy numbered hurdle icons at the top (badge with number, striped bar, posts with feet; current = yellow with green glow, cleared = green ✓, missed = red ✗ with the bar knocked over, final = chequered bar with laurels and a finish-line floor). Logo artwork in public/brand (transparent). Standings and final results follow the supplied mockups. Large touch targets (≥44 px), readable from across the room on the TV, no colour-only meaning (letters + icons + text), reduced-motion support. Nothing branded from any other site.
+Dark navy background, white-bordered empty tiles, green / gold-yellow / slate-gray tiles, rounded slate-blue keyboard keys that take on letter colours, a row of 5 hurdle icons at the top, cut from the supplied artwork (public/brand/hurdles: pending, active, solved, missed, final, final-solved, final-missed) with the number badge drawn on top as text (yellow = current, green ✓ = cleared, red ✗ = missed). Logo artwork in public/brand (transparent). Standings and final results follow the supplied mockups. Large touch targets (≥44 px), readable from across the room on the TV, no colour-only meaning (letters + icons + text), reduced-motion support. Nothing branded from any other site.
 
 ## Security / fairness
 - Secret words are never sent to a client until that player has finished that hurdle (or the race is over). Guesses are checked on the server.

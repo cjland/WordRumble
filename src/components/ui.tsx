@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import type { HurdleStatus, PublicHurdleDTO, RacerDTO } from "@/lib/dto";
 import { pieceEmoji } from "@/lib/pieces";
@@ -8,18 +8,23 @@ import { HURDLE_COUNT, formatScore, ordinal, type Scoring } from "@/lib/rules";
 
 /* ---------- Hurdle icons ---------- */
 
-type Palette = { bar: string; stripe: string; badge: string; badgeText: string; badgeEdge: string; glow?: string };
+/** Artwork per state (cut from the supplied hurdle artwork; see public/brand/hurdles). */
+function hurdleArt(status: HurdleStatus, final: boolean): string {
+  if (final) return status === "SOLVED" ? "final-solved" : status === "MISSED" ? "final-missed" : "final";
+  return status === "ACTIVE" ? "active" : status === "SOLVED" ? "solved" : status === "MISSED" ? "missed" : "pending";
+}
 
-const PALETTES: Record<HurdleStatus, Palette> = {
-  PENDING: { bar: "#cfd8ee", stripe: "#8f9cc2", badge: "#1d2847", badgeText: "#ffffff", badgeEdge: "#8f9cc2" },
-  ACTIVE: { bar: "#f7b928", stripe: "#fff4d6", badge: "#f7b928", badgeText: "#1b1300", badgeEdge: "#fff0b8", glow: "#39e36b" },
-  SOLVED: { bar: "#2fbf6c", stripe: "#a6f0c4", badge: "#2fbf6c", badgeText: "#06210f", badgeEdge: "#a6f0c4" },
-  MISSED: { bar: "#e2566a", stripe: "#ffc2ca", badge: "#e2566a", badgeText: "#2a060c", badgeEdge: "#ffc2ca" },
+const BADGE: Record<HurdleStatus, { bg: string; fg: string; edge: string }> = {
+  PENDING: { bg: "#1d2847", fg: "#ffffff", edge: "#8f9cc2" },
+  ACTIVE: { bg: "#f7b928", fg: "#1b1300", edge: "#fff0b8" },
+  SOLVED: { bg: "#23a35a", fg: "#ffffff", edge: "#a6f0c4" },
+  MISSED: { bg: "#d64457", fg: "#ffffff", edge: "#ffc2ca" },
 };
 
 /**
- * A glossy track hurdle with its number on a badge (the final one has a chequered bar, laurels and
- * a finish-line floor). Colour shows the state, and the number + label keep it readable without colour.
+ * A hurdle from the Word Rumble artwork, with its number on a badge drawn on top (so the number
+ * is real text and the badge colour follows the state). Current = yellow with a green glow,
+ * cleared = green with ✓, missed = red with ✗, the final one has the chequered bar and laurels.
  */
 export function HurdleIcon({
   status,
@@ -34,108 +39,42 @@ export function HurdleIcon({
   label?: string;
   number?: number;
 }) {
-  const uid = useId().replace(/:/g, "");
-  const c = PALETTES[status];
-  const knocked = status === "MISSED";
-  const w = size * 1.25;
+  const b = BADGE[status];
+  const glowFinal = final && status === "ACTIVE";
   return (
-    <svg
-      width={w}
-      height={size}
-      viewBox="0 0 125 100"
+    <span
       role="img"
       aria-label={label}
-      style={c.glow ? { filter: `drop-shadow(0 0 ${Math.max(2, size / 12)}px ${c.glow})` } : undefined}
-      className={status === "ACTIVE" ? "pulse" : undefined}
+      className={`relative inline-block shrink-0 ${status === "ACTIVE" ? "pulse" : ""}`}
+      style={{ width: size * (240 / 234), height: size }}
     >
-      <defs>
-        <linearGradient id={`post${uid}`} x1="0" x2="1">
-          <stop offset="0" stopColor="#9aa9d0" />
-          <stop offset="0.5" stopColor="#7384b3" />
-          <stop offset="1" stopColor="#53628f" />
-        </linearGradient>
-        <linearGradient id={`shine${uid}`} x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopColor="#ffffff" stopOpacity="0.45" />
-          <stop offset="0.5" stopColor="#ffffff" stopOpacity="0" />
-        </linearGradient>
-        <clipPath id={`bar${uid}`}>
-          <rect x="16" y="30" width="93" height="18" rx="4" />
-        </clipPath>
-        <pattern id={`chk${uid}`} width="12" height="12" patternUnits="userSpaceOnUse">
-          <rect width="12" height="12" fill="#e9eefb" />
-          <rect width="6" height="6" fill="#1b2340" />
-          <rect x="6" y="6" width="6" height="6" fill="#1b2340" />
-        </pattern>
-      </defs>
-
-      {/* floor: shadow, or a chequered finish line on the final hurdle */}
-      {final ? (
-        <polygon points="14,92 111,92 120,99 5,99" fill={`url(#chk${uid})`} opacity="0.85" />
-      ) : (
-        <ellipse cx="62" cy="94" rx="50" ry="5" fill="#000" opacity="0.35" />
-      )}
-
-      {/* posts and feet */}
-      {status === "ACTIVE" && (
-        <g fill="none" stroke={c.glow} strokeWidth="5" opacity="0.9">
-          <rect x="17" y="32" width="10" height="56" rx="5" />
-          <rect x="98" y="32" width="10" height="56" rx="5" />
-          <rect x="4" y="82" width="32" height="12" rx="6" />
-          <rect x="89" y="82" width="32" height="12" rx="6" />
-        </g>
-      )}
-      <rect x="17" y="32" width="10" height="56" rx="5" fill={`url(#post${uid})`} />
-      <rect x="98" y="32" width="10" height="56" rx="5" fill={`url(#post${uid})`} />
-      <rect x="4" y="82" width="32" height="12" rx="6" fill={`url(#post${uid})`} />
-      <rect x="89" y="82" width="32" height="12" rx="6" fill={`url(#post${uid})`} />
-
-      {/* the bar (tipped over when missed) */}
-      <g transform={knocked ? "rotate(14 62 39) translate(0 6)" : undefined}>
-        <g clipPath={`url(#bar${uid})`}>
-          {final ? (
-            <rect x="16" y="30" width="93" height="18" fill={`url(#chk${uid})`} />
-          ) : (
-            <>
-              <rect x="16" y="30" width="93" height="18" fill={c.bar} />
-              {[0, 1, 2, 3, 4, 5, 6].map((k) => (
-                <polygon key={k} points={`${20 + k * 15},48 ${28 + k * 15},48 ${40 + k * 15},30 ${32 + k * 15},30`} fill={c.stripe} />
-              ))}
-            </>
-          )}
-          <rect x="16" y="30" width="93" height="18" fill={`url(#shine${uid})`} />
-        </g>
-        <rect x="16" y="30" width="93" height="18" rx="4" fill="none" stroke="#0b1028" strokeOpacity="0.55" strokeWidth="2" />
-        {final && status !== "PENDING" && (
-          <rect x="16" y="30" width="93" height="18" rx="4" fill={c.bar} opacity="0.35" />
-        )}
-      </g>
-
-      {/* laurels on the final hurdle */}
-      {final && (
-        <g fill="#f2b631">
-          {[0, 1, 2, 3].map((k) => (
-            <g key={k}>
-              <ellipse cx={34 - k * 4} cy={22 - k * 5} rx="4" ry="2.2" transform={`rotate(${-40 - k * 10} ${34 - k * 4} ${22 - k * 5})`} />
-              <ellipse cx={91 + k * 4} cy={22 - k * 5} rx="4" ry="2.2" transform={`rotate(${40 + k * 10} ${91 + k * 4} ${22 - k * 5})`} />
-            </g>
-          ))}
-        </g>
-      )}
-
-      {/* number badge */}
-      <rect x="44" y="3" width="37" height="26" rx="8" fill={c.badge} stroke={c.badgeEdge} strokeWidth="2.5" />
-      <text
-        x="62.5"
-        y="23.5"
-        textAnchor="middle"
-        fontFamily="Fredoka Variable, Fredoka, ui-rounded, system-ui, sans-serif"
-        fontWeight="700"
-        fontSize="21"
-        fill={c.badgeText}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={`/brand/hurdles/${hurdleArt(status, Boolean(final))}.webp`}
+        alt=""
+        draggable={false}
+        className="absolute inset-0 h-full w-full select-none"
+        style={glowFinal ? { filter: "drop-shadow(0 0 3px #39e36b) drop-shadow(0 0 6px #39e36b)" } : undefined}
+      />
+      <span
+        aria-hidden
+        className="absolute flex items-center justify-center rounded-[28%] font-black leading-none"
+        style={{
+          left: final ? "35%" : "37%",
+          width: final ? "29%" : "27%",
+          top: "8%",
+          height: "23%",
+          background: b.bg,
+          color: b.fg,
+          border: `${Math.max(1, size / 40)}px solid ${b.edge}`,
+          fontSize: size * 0.2,
+          fontFamily: "var(--font-display)",
+          boxShadow: status === "ACTIVE" ? "0 0 6px rgba(247,185,40,0.7)" : undefined,
+        }}
       >
         {status === "SOLVED" ? "✓" : status === "MISSED" ? "✗" : (number ?? "")}
-      </text>
-    </svg>
+      </span>
+    </span>
   );
 }
 
@@ -332,7 +271,7 @@ export function RaceBoard({ racers, big, scoring = "time" }: { racers: RacerDTO[
             </div>
             <div className="flex items-center gap-1.5">
               {r.hurdles.map((h) => (
-                <div key={h.idx} className="flex flex-col items-center" style={{ width: icon * 1.25 + 6 }}>
+                <div key={h.idx} className="flex flex-col items-center" style={{ width: icon * 1.03 + 6 }}>
                   <HurdleIcon status={h.status} final={h.idx === HURDLE_COUNT - 1} size={icon} number={h.idx + 1} label={`Hurdle ${h.idx + 1}`} />
                   <span className={`text-muted whitespace-nowrap tabular-nums ${big ? (roomy ? "text-lg" : "text-sm") : "text-[10px]"}`}>
                     {h.status === "SOLVED"

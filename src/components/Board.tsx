@@ -20,6 +20,7 @@ export function Board({
   onChange,
   readOnly = false,
   paused = false,
+  blankKey = true,
 }: {
   code: string;
   hurdle: MyHurdleDTO;
@@ -29,6 +30,8 @@ export function Board({
   readOnly?: boolean;
   /** The host paused the game: no typing. */
   paused?: boolean;
+  /** Show the BLANK key (and allow tapping squares / arrows to place letters). */
+  blankKey?: boolean;
 }) {
   // Five squares; null = empty. The BLANK key and tapping a square let you place letters anywhere.
   const [slots, setSlots] = useState<(string | null)[]>([null, null, null, null, null]);
@@ -126,6 +129,7 @@ export function Board({
     (k: string) => {
       if (locked) return;
       if (k === "enter") return void submit();
+      if (!blankKey && (k === "left" || k === "right" || k === "blank")) return;
       if (k === "left") return setCursor((c) => Math.max(0, c - 1));
       if (k === "right") return setCursor((c) => Math.min(5, c + 1));
       if (k === "back") {
@@ -146,7 +150,7 @@ export function Board({
         setCursor(cursor + 1);
       }
     },
-    [locked, submit, cursor, slots],
+    [locked, submit, cursor, slots, blankKey],
   );
 
   useEffect(() => {
@@ -175,7 +179,7 @@ export function Board({
   }, [shake]);
 
   const left = hurdle.typedAllowed - typedCount;
-  const tile = "min(58px, calc((100vw - 56px) / 5), calc((100dvh - 360px) / 6))";
+  const tile = "min(58px, calc((100vw - 56px) / 5), calc((100dvh - 375px) / 6))";
 
   return (
     <div className="flex flex-1 flex-col items-center">
@@ -217,8 +221,8 @@ export function Board({
               letters={current ? typed.toUpperCase() : ""}
               shake={current && shake}
               size={tile}
-              cursor={current && !locked ? cursor : undefined}
-              onTap={current && !locked ? (i) => setCursor(i) : undefined}
+              cursor={current && !locked && blankKey ? cursor : undefined}
+              onTap={current && !locked && blankKey ? (i) => setCursor(i) : undefined}
             />
           );
         })}
@@ -239,9 +243,11 @@ export function Board({
             ))}
             {i === 2 && (
               <>
-                <button type="button" className="key key-wide" onClick={() => press("blank")} disabled={locked} aria-label="Blank: skip a square">
-                  BLANK
-                </button>
+                {blankKey && (
+                  <button type="button" className="key key-wide" onClick={() => press("blank")} disabled={locked} aria-label="Blank: skip a square">
+                    BLANK
+                  </button>
+                )}
                 <button type="button" className="key key-wide" onClick={() => press("back")} disabled={locked} aria-label="Delete">
                   ⌫
                 </button>

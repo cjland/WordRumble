@@ -10,6 +10,8 @@ const body = z.object({
   words: z.array(z.string().max(10)).max(5).nullish(),
   scoring: z.enum(["time", "tries", "triesTime"]).default("time"),
   secondsPerTry: z.number().int().min(1).max(120).default(10),
+  blankKey: z.boolean().default(true),
+  sameWords: z.boolean().default(true),
 });
 
 export const POST = route(async (req, _ctx, db) => {
@@ -22,6 +24,8 @@ export const POST = route(async (req, _ctx, db) => {
     words: input.words ?? null,
     scoring: input.scoring,
     secondsPerTry: input.secondsPerTry,
+    blankKey: input.blankKey,
+    sameWords: input.sameWords,
   });
   return json({ code: game.code }, { status: 201 });
 });

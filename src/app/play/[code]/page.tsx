@@ -96,20 +96,20 @@ function Racing({ state, me, now, onChange, readOnly }: { state: GameStateDTO; m
   return (
     <>
       <header className="px-2 pt-2">
-        <HurdleTrack statuses={me.hurdles.map((h) => h.status)} size={42} current={shown?.idx ?? idx} />
+        <HurdleTrack statuses={me.hurdles.map((h) => h.status)} size={60} current={shown?.idx ?? idx} />
         <div className="text-muted mt-0.5 flex items-center justify-center gap-1 text-sm">
           <Piece id={me.piece} size={18} /> {me.name}
         </div>
       </header>
       <MiniTrack state={state} meId={me.id} />
       {view === "board" && shown ? (
-        <Board key={shown.idx} code={state.code} hurdle={shown} now={now} onChange={onChange} readOnly={readOnly} />
+        <Board key={shown.idx} code={state.code} hurdle={shown} now={now} onChange={onChange} readOnly={readOnly} blankKey={state.blankKey} />
       ) : view === "paused" ? (
         <PausedCard state={state} me={me} onChange={onChange} readOnly={readOnly} />
       ) : view === "ready" ? (
         <RoundDoneCard state={state} me={me} idx={idx} onChange={onChange} readOnly={readOnly} />
       ) : view === "next" ? (
-        <NextCard state={state} idx={idx} ms={opensAt - now} />
+        <NextCard state={state} idx={idx} ms={opensAt - now} prevWord={me.hurdles[idx - 1]?.answer ?? null} />
       ) : (
         <WaitCard state={state} me={me} idx={idx} />
       )}
@@ -236,8 +236,7 @@ function ReadyButton({ state, me, onChange, readOnly, label }: { state: GameStat
 }
 
 /** Everyone is ready: short countdown to the next hurdle. */
-function NextCard({ state, idx, ms }: { state: GameStateDTO; idx: number; ms: number }) {
-  const prevWord = state.roundWords[idx - 1];
+function NextCard({ state, idx, ms, prevWord }: { state: GameStateDTO; idx: number; ms: number; prevWord: string | null }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center" aria-live="polite">
       <p className="text-muted text-xl">{state.paused ? "Continuing in" : `${hurdleName(idx)} starts in`}</p>
@@ -444,7 +443,7 @@ function Lobby({ state, me, onChange, readOnly, host }: { state: GameStateDTO; m
         </div>
       )}
       <div className="mt-6 w-full max-w-sm">
-        <HowToPlay penaltySeconds={state.penaltySeconds} />
+        <HowToPlay penaltySeconds={state.penaltySeconds} blankKey={state.blankKey} sameWords={state.sameWords} />
       </div>
     </main>
   );
@@ -474,7 +473,7 @@ function FinishedWaiting({ state, me }: { state: GameStateDTO; me: Me }) {
   const left = state.racers.filter((r) => r.racing && !r.finished);
   return (
     <div className="flex flex-col items-center gap-4 p-4 text-center">
-      <HurdleTrack statuses={me.hurdles.map((h) => h.status)} size={42} />
+      <HurdleTrack statuses={me.hurdles.map((h) => h.status)} size={60} />
       <h1 className="font-display text-4xl font-bold">
         Finished! <Flag size={34} />
       </h1>

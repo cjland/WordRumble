@@ -3,6 +3,7 @@ import { asc, eq, inArray } from "drizzle-orm";
 import type { DB } from "@/db/client";
 import { games, guesses, hurdles, players, type Game, type Guess, type Hurdle, type Player } from "@/db/schema";
 import { displayKey } from "@/lib/crypto";
+import { wordsFor } from "./engine";
 import type { GameStateDTO, MeDTO, PublicHurdleDTO, RacerDTO } from "@/lib/dto";
 import { demoToolsEnabled, env } from "@/lib/env";
 import { HURDLE_COUNT, rank, summarize, typedRowsAllowed, type HurdleResult, type ScoringRules } from "@/lib/rules";
@@ -29,6 +30,9 @@ export async function buildState(db: DB, game: Game, view: View, me: Player | nu
   const hurdlesBy = new Map<string, Hurdle[]>();
   for (const h of hs) hurdlesBy.set(h.playerId, [...(hurdlesBy.get(h.playerId) ?? []), h]);
 
+  const over = game.phase === "FINISHED" || game.phase === "CANCELLED";
+  /** A hurdle's word is shown to everyone once every racer is past it. */
+  const revealed = (i: number) => over || i < game.currentHurdle || (i === game.currentHurdle && game.readyFor === "NEXT");
   const rules: ScoringRules = {
     scoring: game.settings.scoring ?? "time",
     secondsPerTry: game.settings.secondsPerTry ?? 10,
@@ -38,7 +42,7 @@ export async function buildState(db: DB, game: Game, view: View, me: Player | nu
     const mine = (hurdlesBy.get(p.id) ?? []).sort((a, b) => a.idx - b.idx);
     const pub: PublicHurdleDTO[] = Array.from({ length: HURDLE_COUNT }, (_, idx) => {
       const h = mine.find((x) => x.idx === idx);
-      if (!h) return { idx, status: "PENDING", attempts: 0, ms: null, openedAt: null, patterns: [], prefilledRows: 0 };
+      if (!h) return { idx, status: "PENDING", attempts: 0, ms: null, openedAt: null, patterns: [], prefilledRows: 0, word: null };
       const rows = rowsBy.get(h.id) ?? [];
       return {
         idx,
@@ -48,6 +52,7 @@ export async function buildState(db: DB, game: Game, view: View, me: Player | nu
         openedAt: h.openedAt.toISOString(),
         patterns: rows.map((r) => r.pattern),
         prefilledRows: rows.filter((r) => r.prefilled).length,
+        word: revealed(idx) ? wordsFor(game, p)[idx].toUpperCase() : null,
       };
     });
     const results: HurdleResult[] = pub.map((h) => ({ index: h.idx, status: h.status, attempts: h.attempts, ms: h.ms }));
@@ -80,7 +85,7 @@ export async function buildState(db: DB, game: Game, view: View, me: Player | nu
     }))
     .sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
 
-  const over = game.phase === "FINISHED" || game.phase === "CANCELLED";
+  const same = game.settings.sameWords !== false;
   const state: GameStateDTO = {
     code: game.code,
     title: game.title,
@@ -94,15 +99,15 @@ export async function buildState(db: DB, game: Game, view: View, me: Player | nu
     penaltySeconds: game.settings.penaltySeconds,
     scoring: rules.scoring,
     secondsPerTry: rules.secondsPerTry,
+    blankKey: game.settings.blankKey !== false,
+    sameWords: same,
     paused: Boolean(game.pausedAt),
     readyFor: (game.readyFor as "NEXT" | "RESUME" | null) ?? null,
     amHost,
     racers: racerDtos,
-    words: over ? game.words.map((w) => w.toUpperCase()) : null,
+    words: over && same ? game.words.map((w) => w.toUpperCase()) : null,
     // A hurdle's word is shown to all once every racer is past it.
-    roundWords: game.words.map((w, i) =>
-      over || i < game.currentHurdle || (i === game.currentHurdle && game.readyFor === "NEXT") ? w.toUpperCase() : null,
-    ),
+    roundWords: game.words.map((w, i) => (same && revealed(i) ? w.toUpperCase() : null)),
     nextCode: game.nextCode,
   };
 
@@ -147,7 +152,7 @@ function buildMe(game: Game, me: Player, mine: Hurdle[], rowsBy: Map<string, Gue
         rows,
         typedAllowed: typedRowsAllowed(idx),
         // The word is revealed only once this player is done with this hurdle (or the race is over).
-        answer: h.status !== "ACTIVE" || over ? game.words[idx].toUpperCase() : null,
+        answer: h.status !== "ACTIVE" || over ? wordsFor(game, me)[idx].toUpperCase() : null,
       };
     }),
   };

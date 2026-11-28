@@ -118,4 +118,14 @@ BEGIN
 END
 $migration$;
 
+-- Migration 0003_player_words (skipped if already applied)
+DO $migration$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM drizzle.__drizzle_migrations WHERE created_at = 1795896922468) THEN
+    EXECUTE $stmt$ALTER TABLE "players" ADD COLUMN "words" text[]$stmt$;
+    INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('81e08ba2214e65e5921603cf64a4919092c57846f813b89b7e72eb71bfb9c1d7', 1795896922468);
+  END IF;
+END
+$migration$;
+
 SELECT 'ready' AS word_rumble_database;

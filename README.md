@@ -21,7 +21,7 @@ Most of the time it's **just phones**: the host plays on their own phone and run
 | Watch demo players | `/host/ABC123/bots` | See each demo bot's phone, live |
 | Join / Play | `/join/ABC123`, `/play/ABC123` | Players' phones (the QR code goes here) |
 
-1. On `/host`, sign in (it remembers this phone for 30 days) and **Create a New Race**: title, the missed-hurdle penalty, **Just phones** or **With a TV**, how the **winner is decided** (fastest time, fewest tries, or tries + time with seconds per try), and random or typed words.
+1. On `/host`, sign in (it remembers this phone for 30 days) and **Create a New Race**: title, the missed-hurdle penalty, **Just phones** or **With a TV**, how the **winner is decided** (fastest time, fewest tries, or tries + time with seconds per try), the **words** (same for everyone, different for each player, or typed by you), and whether the **BLANK key** is on.
 2. **Just phones:** you're taken to the join screen on your phone. Your lobby shows the QR code and code for the others, and a **Start the race** button. **With a TV:** use the host console and press **Open TV display**.
 3. Everyone scans, picks a name and a racer, and taps **I'm ready!** Then start the race: everyone sees 5-4-3-2-1.
 4. Each hurdle is a 5-letter word with 6 rows (green = right spot, yellow = wrong spot, gray = not in the word). **BLANK** skips a square, or tap a square, to place letters where you want; you can only submit a full real word. No clocks are shown while you play.

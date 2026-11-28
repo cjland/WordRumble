@@ -271,7 +271,7 @@ function Breakdown({ r, state, big }: { r: RacerDTO; state: GameStateDTO; big: b
       </div>
       <div className="grid grid-cols-5 gap-2">
         {r.hurdles.map((h) => {
-          const word = state.roundWords[h.idx];
+          const word = h.word ?? state.roundWords[h.idx];
           return (
             <div key={h.idx} className="rounded-xl border border-white/15 bg-white/5 px-1 py-2 text-center">
               <div className={`text-muted ${big ? "text-lg" : "text-[11px]"}`}>{h.idx === HURDLE_COUNT - 1 ? "Final" : `#${h.idx + 1}`}</div>
@@ -305,7 +305,7 @@ function FastestHurdle({ state, big }: { state: GameStateDTO; big: boolean }) {
     }
   }
   if (!best) return null;
-  const word = state.roundWords[best.idx];
+  const word = best.r.hurdles[best.idx].word ?? state.roundWords[best.idx];
   return (
     <div className={`flex items-center gap-3 rounded-2xl border border-white/15 bg-[#17203f] px-4 py-3 ${big ? "text-2xl" : "text-sm"}`}>
       <span className={big ? "text-4xl" : "text-2xl"} aria-hidden>

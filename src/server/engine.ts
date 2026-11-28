@@ -58,14 +58,26 @@ export function checkCustomWords(words: string[]): string[] {
 
 export async function createGame(
   db: DB,
-  input: { title: string; penaltySeconds: number; words?: string[] | null; scoring?: Scoring; secondsPerTry?: number },
+  input: {
+    title: string;
+    penaltySeconds: number;
+    words?: string[] | null;
+    scoring?: Scoring;
+    secondsPerTry?: number;
+    blankKey?: boolean;
+    sameWords?: boolean;
+  },
 ): Promise<Game> {
-  const words = input.words && input.words.some((w) => w.trim()) ? checkCustomWords(input.words) : randomWords();
+  const custom = Boolean(input.words?.some((w) => w.trim()));
+  if (custom && input.sameWords === false) throw new ApiError("VALIDATION", "Typed words are the same for everyone. Pick random words for different words per player.");
+  const words = custom ? checkCustomWords(input.words!) : randomWords();
   const settings: GameSettings = {
     penaltySeconds: input.penaltySeconds,
-    customWords: Boolean(input.words?.some((w) => w.trim())),
+    customWords: custom,
     scoring: input.scoring ?? "time",
     secondsPerTry: input.secondsPerTry ?? 10,
+    blankKey: input.blankKey ?? true,
+    sameWords: input.sameWords ?? true,
   };
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = newGameCode();
@@ -96,6 +108,8 @@ export async function createRematch(db: DB, game: Game): Promise<Game> {
     penaltySeconds: game.settings.penaltySeconds,
     scoring: game.settings.scoring,
     secondsPerTry: game.settings.secondsPerTry,
+    blankKey: game.settings.blankKey,
+    sameWords: game.settings.sameWords,
   });
   await db.update(games).set({ nextCode: next.code, version: sql`${games.version} + 1`, updatedAt: new Date() }).where(eq(games.id, game.id));
   return next;
@@ -192,17 +206,22 @@ export async function addDemoBots(db: DB, game: Game, n = 3) {
   await bump(db, game.id);
 }
 
-async function openHurdle(tx: Tx, game: Game, playerId: string, idx: number, openedAt: Date) {
+/** The words this player is solving: their own (different-words games) or the game's. */
+export function wordsFor(game: Game, player: { words: string[] | null }): string[] {
+  return player.words && player.words.length === HURDLE_COUNT ? player.words : game.words;
+}
+
+async function openHurdle(tx: Tx, game: Game, playerId: string, idx: number, openedAt: Date, words: string[] = game.words) {
   const [h] = await tx
     .insert(hurdles)
     .values({ gameId: game.id, playerId, idx, openedAt })
     .onConflictDoNothing()
     .returning();
   if (!h) return;
-  const pre = prefilledWords(idx, game.words);
+  const pre = prefilledWords(idx, words);
   if (pre.length) {
     await tx.insert(guesses).values(
-      pre.map((word, row) => ({ hurdleId: h.id, row, word, pattern: scoreGuess(word, game.words[idx]), prefilled: true })),
+      pre.map((word, row) => ({ hurdleId: h.id, row, word, pattern: scoreGuess(word, words[idx]), prefilled: true })),
     );
   }
 }
@@ -210,10 +229,10 @@ async function openHurdle(tx: Tx, game: Game, playerId: string, idx: number, ope
 /** Opens hurdle `idx` for every racer at the same moment. */
 async function openRound(tx: Tx, game: Game, idx: number, opensAt: Date) {
   const racers = await tx
-    .select({ id: players.id })
+    .select({ id: players.id, words: players.words })
     .from(players)
     .where(and(eq(players.gameId, game.id), eq(players.racing, true), eq(players.active, true)));
-  for (const p of racers) await openHurdle(tx, game, p.id, idx, opensAt);
+  for (const p of racers) await openHurdle(tx, game, p.id, idx, opensAt, wordsFor(game, p));
   await tx
     .update(games)
     .set({ currentHurdle: idx, hurdleOpensAt: opensAt, version: sql`${games.version} + 1`, updatedAt: new Date() })
@@ -340,7 +359,14 @@ export async function startRace(db: DB, gameId: string, opts: { allowUnready: bo
     }
     const now = await dbNow(tx);
     const startsAt = new Date(now.getTime() + COUNTDOWN_MS);
-    for (const p of ready) await tx.update(players).set({ racing: true }).where(eq(players.id, p.id));
+    const different = game.settings.sameWords === false;
+    for (const p of ready) {
+      // Different-words games: each racer gets their own five words.
+      await tx
+        .update(players)
+        .set({ racing: true, words: different ? randomWords() : null })
+        .where(eq(players.id, p.id));
+    }
     await tx
       .update(games)
       .set({ phase: "RACING", raceStartsAt: startsAt, updatedAt: now })
@@ -429,7 +455,7 @@ export async function submitGuess(
       .limit(1);
     if (!h) throw new ApiError("NOT_OPEN", "Waiting for everyone to finish this hurdle.");
     const rows = await tx.select().from(guesses).where(eq(guesses.hurdleId, h.id)).orderBy(asc(guesses.row));
-    const answer = game.words[h.idx];
+    const answer = wordsFor(game, player)[h.idx];
 
     // Repeated submission (double tap, retry after a lost response): return what's stored.
     const same = rows.find((r) => r.row === input.row);
@@ -514,7 +540,7 @@ export async function tickBots(db: DB, game: Game) {
     const speed = 5000 + (parseInt(bot.id.slice(0, 4), 16) % 9000); // 5-14 s per guess, fixed per bot
     const typed = rows.filter((r) => !r.prefilled).length;
     if (now - h.openedAt.getTime() < speed * (typed + 1)) continue;
-    const word = botGuess(rows, game.words[h.idx], bot.id + h.idx + typed);
+    const word = botGuess(rows, wordsFor(game, bot)[h.idx], bot.id + h.idx + typed);
     try {
       await submitGuess(db, game.id, bot.id, { idx: h.idx, row: rows.length, word });
     } catch {

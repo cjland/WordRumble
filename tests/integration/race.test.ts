@@ -195,6 +195,44 @@ describe("a race", () => {
     expect(st.racers[0].score).toBe(1);
   });
 
+  it("different words: each racer gets their own five, checked and revealed per racer", async () => {
+    const game = await createGame(db, { title: "T", penaltySeconds: 60, sameWords: false, blankKey: false });
+    expect(game.settings).toMatchObject({ sameWords: false, blankKey: false });
+    const ids: string[] = [];
+    for (const name of ["Ann", "Bob"]) {
+      const { player } = await joinGame(db, await findGame(db, game.code), { name, piece: "fox" }, null);
+      await setReady(db, await findGame(db, game.code), player, true);
+      ids.push(player.id);
+    }
+    await startRace(db, game.id, { allowUnready: false });
+    await openNow();
+    const ps = await db.select().from(players).where(eq(players.gameId, game.id));
+    const ann = ps.find((p) => p.id === ids[0])!;
+    const bob = ps.find((p) => p.id === ids[1])!;
+    expect(ann.words).toHaveLength(5);
+    expect(bob.words).toHaveLength(5);
+    expect(ann.words).not.toEqual(bob.words);
+    // Each solves their own word.
+    expect((await guess(game.id, ann.id, 0, ann.words![0], false)).status).toBe("SOLVED");
+    expect((await guess(game.id, bob.id, 0, bob.words![0], false)).status).toBe("SOLVED");
+    let st = await buildState(db, await findGame(db, game.code), "display", null);
+    expect(st.sameWords).toBe(false);
+    expect(st.blankKey).toBe(false);
+    expect(st.roundWords[0]).toBeNull();
+    expect(st.racers.find((r) => r.id === ann.id)!.hurdles[0].word).toBe(ann.words![0].toUpperCase());
+    // Hurdle 2 starts with each racer's own previous word.
+    await readyAll(game.id);
+    st = await buildState(db, await findGame(db, game.code), "player", bob);
+    expect(st.me!.hurdles[1].rows[0].word).toBe(bob.words![0].toUpperCase());
+    // Bob's next word isn't in anything Ann can see yet.
+    const annView = JSON.stringify(await buildState(db, await findGame(db, game.code), "player", ann));
+    if (!ann.words!.includes(bob.words![1])) expect(annView).not.toContain(bob.words![1].toUpperCase());
+  });
+
+  it("typed words can't be combined with different words per player", async () => {
+    await expect(createGame(db, { title: "T", penaltySeconds: 0, words: WORDS, sameWords: false })).rejects.toThrow(/same for everyone/);
+  });
+
   it("rejects non-words, wrong rows, double submits and guesses during a break", async () => {
     const { game, ps } = await setup(["Solo"]);
     const me = ps[0];
