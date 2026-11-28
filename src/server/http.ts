@@ -22,6 +22,18 @@ export function errorResponse(err: unknown): NextResponse<ApiErrorBody> {
   }
   // Never log request bodies, names, answers or tokens.
   console.error("Unhandled API error:", err instanceof Error ? `${err.name}: ${err.message}` : "unknown");
+  // Setup problems get a message that says what to fix (never any values).
+  const msg = err instanceof Error ? `${err.message} ${String((err as { cause?: unknown }).cause ?? "")}` : "";
+  const setup = /Invalid server environment/.test(msg)
+    ? "The server's settings aren't complete. Open /api/health to see which one is missing, add it in Vercel, then redeploy."
+    : /relation .* does not exist/.test(msg)
+      ? "The database tables are missing. Run neon-setup.sql in the Neon SQL Editor."
+      : /password authentication|authentication failed|ENOTFOUND|getaddrinfo|ECONNREFUSED/i.test(msg)
+        ? "The server can't reach the database. Check DATABASE_URL in Vercel (open /api/health for details)."
+        : null;
+  if (setup) {
+    return json<ApiErrorBody>({ error: { code: "INTERNAL", message: setup } }, { status: 503 });
+  }
   return json<ApiErrorBody>(
     { error: { code: "INTERNAL", message: "Something went wrong. Please try again." } },
     { status: 500 },

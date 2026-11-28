@@ -38,6 +38,7 @@ export default function HostPage() {
 
 function Login({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState("");
+  const [show, setShow] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
     <form
@@ -53,10 +54,34 @@ function Login({ onDone }: { onDone: () => void }) {
         }
       }}
     >
-      <label className="flex flex-col gap-2">
-        <span className="font-display text-2xl">Host password</span>
-        <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
-      </label>
+      <div className="flex flex-col gap-2">
+        <label htmlFor="host-password" className="font-display text-2xl">
+          Host password
+        </label>
+        <div className="relative">
+          <input
+            id="host-password"
+            className="input pr-24"
+            type={show ? "text" : "password"}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            autoFocus
+          />
+          <button
+            type="button"
+            onClick={() => setShow((v) => !v)}
+            aria-pressed={show}
+            aria-controls="host-password"
+            className="text-muted absolute top-1/2 right-2 -translate-y-1/2 rounded-lg px-3 py-2 text-sm font-semibold hover:bg-white/10 hover:text-white"
+          >
+            {show ? "🙈 Hide" : "👁 Show"}
+          </button>
+        </div>
+      </div>
       {error && <p className="text-bad">{error}</p>}
       <button className="btn btn-primary" disabled={!password}>
         Sign in
