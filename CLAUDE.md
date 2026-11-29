@@ -12,6 +12,7 @@ A family word-race game. Everyone scans a QR code on their phone, enters a name,
 - End of each hurdle: each player sees their place on that hurdle, tries and time, plus the "Who's Winning?" standings.
 - No running timers on any screen. Times appear only in results.
 - Pause: the host can pause a running hurdle (boards lock, guesses refused). Continuing runs a ready check; the paused time is excluded by moving the open hurdles' start forward.
+- A racer can tap "Give up" (top right of the board, with a confirm): the hurdle counts as missed (word shown, penalty), same as using every row.
 - Host can press "End this hurdle": anyone still on it gets it as missed and everyone moves on (ends the race on the final hurdle).
 - Scoring (host picks): **time** = total time incl. penalties (tries break ties); **tries** = fewest total tries (time breaks ties); **triesTime** = total time + N seconds per try (host picks N, default 10).
 - Unfinished players (host ends early) rank below finishers, by hurdles completed then score.
@@ -23,7 +24,7 @@ A family word-race game. Everyone scans a QR code on their phone, enters a name,
 - `/host/[code]` lobby with QR + code, roster with ready state, remove players, demo bots (dev / ENABLE_DEMO_TOOLS), Start race, Open TV display, live race table, End race, final results incl. the five words.
 - `/display/[code]?key=…` TV: Scan to join + roster, countdown, live race board ("Hurdle N of 5", who everyone is waiting on, countdown to the next hurdle; per player: piece, name, 5 hurdle markers with attempts/time, colour pattern of the current hurdle with no letters, running clock), final podium + full table + the words, confetti.
 - `/join/[code]` name + game piece, rejoin by cookie.
-- `/play/[code]` lobby "I'm ready!" (and undo), how to play, countdown, the board (hurdle icons, grid, on-screen + physical keyboard, flip animation, shake on invalid word, toast messages), waiting card (my result + this hurdle's results + who's still going), next-hurdle countdown, finished screen with splits and live place, final results.
+- `/play/[code]` lobby "I'm ready!" (and undo), how to play, countdown, the board (hurdle icons only — no name; one status line "You're Nth of M · K of M done with this hurdle"; Give up button; grid, on-screen + physical keyboard, flip animation, shake on invalid word, toast messages), waiting card (my result + this hurdle's results + who's still going), next-hurdle countdown, finished screen with splits and live place, final results.
 
 ## Look and feel
 Dark navy background, white-bordered empty tiles, green / gold-yellow / slate-gray tiles, rounded slate-blue keyboard keys that take on letter colours, a row of 5 hurdle icons at the top, cut from the supplied artwork (public/brand/hurdles: pending, active, solved, missed, final, final-solved, final-missed) with the number badge drawn on top as text (yellow = current, green ✓ = cleared, red ✗ = missed). Logo artwork in public/brand (transparent). Standings and final results follow the supplied mockups. Large touch targets (≥44 px), readable from across the room on the TV, no colour-only meaning (letters + icons + text), reduced-motion support. Nothing branded from any other site.

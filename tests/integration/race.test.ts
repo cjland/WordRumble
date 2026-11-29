@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
 import { games, hurdles, players } from "@/db/schema";
-import { checkIn, createGame, endHurdle, endRace, findGame, joinGame, pauseRace, proceedNow, resumeRace, setReady, startRace, submitGuess } from "@/server/engine";
+import { checkIn, createGame, endHurdle, endRace, findGame, giveUp, joinGame, pauseRace, proceedNow, resumeRace, setReady, startRace, submitGuess } from "@/server/engine";
 import { buildState } from "@/server/state";
 import { closeTestDb, resetGames, testDb } from "../support/db";
 
@@ -231,6 +231,22 @@ describe("a race", () => {
 
   it("typed words can't be combined with different words per player", async () => {
     await expect(createGame(db, { title: "T", penaltySeconds: 0, words: WORDS, sameWords: false })).rejects.toThrow(/same for everyone/);
+  });
+
+  it("giving up counts the hurdle as missed and the round moves on when everyone's done", async () => {
+    const { game, ps } = await setup();
+    await guess(game.id, ps[0].id, 0, "crane", false);
+    await guess(game.id, ps[1].id, 0, "slate", false);
+    const r = await giveUp(db, game.id, ps[1].id, 0);
+    expect(r.answer).toBe("crane");
+    const g = await findGame(db, game.code);
+    expect(g.readyFor).toBe("NEXT");
+    const st = await buildState(db, g, "display", null);
+    const bob = st.racers.find((x) => x.id === ps[1].id)!;
+    expect(bob.hurdles[0]).toMatchObject({ status: "MISSED", attempts: 7 });
+    expect(bob.totalMs).toBeGreaterThanOrEqual(60000);
+    // Giving up twice is harmless.
+    await giveUp(db, game.id, ps[1].id, 0);
   });
 
   it("rejects non-words, wrong rows, double submits and guesses during a break", async () => {

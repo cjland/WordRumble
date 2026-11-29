@@ -97,13 +97,10 @@ function Racing({ state, me, now, onChange, readOnly }: { state: GameStateDTO; m
     <>
       <header className="px-2 pt-2">
         <HurdleTrack statuses={me.hurdles.map((h) => h.status)} size={60} current={shown?.idx ?? idx} />
-        <div className="text-muted mt-0.5 flex items-center justify-center gap-1 text-sm">
-          <Piece id={me.piece} size={18} /> {me.name}
-        </div>
       </header>
-      <MiniTrack state={state} meId={me.id} />
+      <StatusLine state={state} meId={me.id} idx={idx} />
       {view === "board" && shown ? (
-        <Board key={shown.idx} code={state.code} hurdle={shown} now={now} onChange={onChange} readOnly={readOnly} blankKey={state.blankKey} />
+        <Board key={shown.idx} code={state.code} hurdle={shown} now={now} onChange={onChange} readOnly={readOnly} blankKey={state.blankKey} penaltySeconds={state.penaltySeconds} />
       ) : view === "paused" ? (
         <PausedCard state={state} me={me} onChange={onChange} readOnly={readOnly} />
       ) : view === "ready" ? (
@@ -252,35 +249,21 @@ function NextCard({ state, idx, ms, prevWord }: { state: GameStateDTO; idx: numb
   );
 }
 
-/** Where everyone is: each racer's piece sits on the hurdle they're working on. */
-function MiniTrack({ state, meId }: { state: GameStateDTO; meId: string }) {
+/** One plain line: overall place, and how many have finished this hurdle. */
+function StatusLine({ state, meId, idx }: { state: GameStateDTO; meId: string; idx: number }) {
   const racers = state.racers.filter((r) => r.racing);
   if (racers.length < 2) return null;
   const me = racers.find((r) => r.id === meId);
+  const done = racers.filter((r) => r.hurdles[idx]?.status === "SOLVED" || r.hurdles[idx]?.status === "MISSED").length;
   return (
-    <div className="mx-auto mt-1 w-full max-w-sm px-3" aria-label={me?.place ? `You are in ${ordinal(me.place)} place` : undefined}>
-      <div className="relative h-7">
-        <div className="absolute top-1/2 right-2 left-2 h-[3px] -translate-y-1/2 rounded bg-white/15" />
-        {racers.map((r, n) => {
-          const stack = racers.filter((x, j) => j < n && x.hurdlesDone === r.hurdlesDone).length;
-          return (
-            <div
-              key={r.id}
-              className={`absolute top-0 transition-all duration-700 ${r.id === meId ? "z-10 scale-125" : "opacity-80"}`}
-              style={{ left: `calc(${(r.hurdlesDone / HURDLE_COUNT) * 100}% * 0.96 + 2% - 10px + ${stack * 7}px)` }}
-              title={r.name}
-            >
-              <Piece id={r.piece} size={18} />
-            </div>
-          );
-        })}
-      </div>
-      {me?.place && (
-        <p className="text-muted -mt-0.5 text-center text-xs">
-          You&apos;re {ordinal(me.place)} of {racers.length}
-        </p>
+    <p className="text-muted mt-1 text-center text-sm">
+      {me?.place && me.hurdlesDone > 0 && (
+        <>
+          You&apos;re <b className="text-white">{ordinal(me.place)}</b> of {racers.length} ·{" "}
+        </>
       )}
-    </div>
+      {done} of {racers.length} done with this hurdle
+    </p>
   );
 }
 

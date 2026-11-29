@@ -495,6 +495,35 @@ export async function submitGuess(
   });
 }
 
+/**
+ * A racer gives up on their current hurdle: it counts as missed (word revealed, penalty), exactly
+ * as if they'd used every row, and the round moves on once everyone is done.
+ */
+export async function giveUp(db: DB, gameId: string, playerId: string, idx: number): Promise<{ answer: string }> {
+  return db.transaction(async (tx) => {
+    const game = await lockGame(tx, gameId);
+    const [player] = await tx.select().from(players).where(eq(players.id, playerId));
+    if (!player || player.gameId !== game.id) throw new ApiError("NOT_FOUND", "Player not found.");
+    if (game.phase !== "RACING" || !player.racing) throw new ApiError("WRONG_PHASE", "You're not in this race.");
+    if (game.pausedAt) throw new ApiError("PAUSED", "The game is paused.");
+    const [h] = await tx
+      .select()
+      .from(hurdles)
+      .where(and(eq(hurdles.playerId, player.id), eq(hurdles.idx, idx)))
+      .limit(1);
+    const answer = wordsFor(game, player)[idx];
+    if (!h) throw new ApiError("NOT_OPEN", "That hurdle hasn't started.");
+    if (h.status !== "ACTIVE") return { answer };
+    const now = await dbNow(tx);
+    if (now < h.openedAt) throw new ApiError("NOT_OPEN", "Wait for the hurdle to start.");
+    await tx.update(hurdles).set({ status: "MISSED", attempts: missedAttempts(h.idx), endedAt: now }).where(eq(hurdles.id, h.id));
+    if (h.idx === HURDLE_COUNT - 1) await tx.update(players).set({ finishedAt: now }).where(eq(players.id, player.id));
+    await advanceIfRoundDone(tx, game, now);
+    await bump(tx, game.id);
+    return { answer };
+  });
+}
+
 function result(h: Hurdle, row: number, word: string, pattern: string, answer: string, finishedRace: boolean): GuessResult {
   return {
     idx: h.idx,

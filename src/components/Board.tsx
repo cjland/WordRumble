@@ -21,6 +21,7 @@ export function Board({
   readOnly = false,
   paused = false,
   blankKey = true,
+  penaltySeconds = 60,
 }: {
   code: string;
   hurdle: MyHurdleDTO;
@@ -32,6 +33,8 @@ export function Board({
   paused?: boolean;
   /** Show the BLANK key (and allow tapping squares / arrows to place letters). */
   blankKey?: boolean;
+  /** Shown in the give-up question. */
+  penaltySeconds?: number;
 }) {
   // Five squares; null = empty. The BLANK key and tapping a square let you place letters anywhere.
   const [slots, setSlots] = useState<(string | null)[]>([null, null, null, null, null]);
@@ -125,6 +128,21 @@ export function Board({
     }
   }, [locked, slots, rows.length, code, hurdle.idx, onChange, flash]);
 
+  const giveUpNow = useCallback(async () => {
+    if (locked) return;
+    const name = hurdle.idx === HURDLE_COUNT - 1 ? "the final hurdle" : `hurdle ${hurdle.idx + 1}`;
+    if (!confirm(`Give up on ${name}? You'll see the word and it counts as missed${penaltySeconds ? ` (+${penaltySeconds}s)` : ""}.`)) return;
+    setBusy(true);
+    try {
+      await api(`/api/games/${code}/giveup`, { method: "POST", body: { idx: hurdle.idx } });
+      onChange();
+    } catch (err) {
+      if (err instanceof ApiClientError) flash(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }, [locked, hurdle.idx, penaltySeconds, code, onChange, flash]);
+
   const press = useCallback(
     (k: string) => {
       if (locked) return;
@@ -190,7 +208,18 @@ export function Board({
         <span aria-live="polite">
           {done ? "" : `${left} ${left === 1 ? "try" : "tries"} left`}
         </span>
-        <span className="text-xs">{paused ? "⏸ Paused" : ""}</span>
+        {readOnly || done ? (
+          <span className="w-20" />
+        ) : (
+          <button
+            type="button"
+            onClick={giveUpNow}
+            disabled={locked}
+            className="rounded-full border border-white/20 bg-white/5 px-3 py-1 text-sm font-semibold text-white hover:bg-white/10 disabled:opacity-40"
+          >
+            🏳️ Give up
+          </button>
+        )}
       </div>
 
       <div className="relative flex flex-col gap-[6px]" role="grid" aria-label="Your guesses">

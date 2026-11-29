@@ -298,6 +298,16 @@ test("just phones: host plays on their phone, pauses and continues; BLANK key pl
   // Kid is 1st on this hurdle (fewest tries).
   await expect(kid.getByText("1st").first()).toBeVisible();
   await shot(kid, "phone-round-done-tries");
+
+  // Hurdle 2: the kid gives up.
+  await readyUp(kid, hostPhone);
+  await waitForHurdle(kid, 1);
+  await expect(kid.getByText(/done with this hurdle/)).toBeVisible();
+  await shot(kid, "phone-hurdle2-top");
+  kid.once("dialog", (d) => d.accept());
+  await kid.getByRole("button", { name: /Give up/ }).click();
+  await expect(kid.getByText("Knocked it over!")).toBeVisible();
+  await expect(kid.getByText(words[1].toUpperCase(), { exact: true }).first()).toBeVisible();
 });
 
 test("no page scrolls sideways, and the dashboard doesn't shift between tabs", async ({ browser }) => {

@@ -26,7 +26,7 @@ Most of the time it's **just phones**: the host plays on their own phone and run
 3. Everyone scans, picks a name and a racer, and taps **I'm ready!** Then start the race: everyone sees 5-4-3-2-1.
 4. Each hurdle is a 5-letter word with 6 rows (green = right spot, yellow = wrong spot, gray = not in the word). **BLANK** skips a square, or tap a square, to place letters where you want; you can only submit a full real word. No clocks are shown while you play.
 5. **Everyone starts each hurdle together.** When everyone has solved or missed it, each phone shows your **place on that hurdle, tries and time**, and the **Who's Winning?** standings. Everyone taps **Ready**; the next hurdle starts 3 seconds after the last person does (or when the host taps **Start now**). Its first row is the word you just solved; the final hurdle starts with all four words and 2 tries left.
-6. Miss a hurdle and you see the word, get the penalty, and carry on.
+6. Miss a hurdle (or tap **🏳️ Give up** at the top of the board) and you see the word, get the penalty, and carry on.
 7. The host can **Pause** (boards lock, the clock stops). To continue, the host taps **Continue** and everyone taps **Ready to continue**. Paused time never counts. **End hurdle** moves everyone on if someone is stuck.
 8. At the end: **You Won!** / **… wins!**, podium cards and the table with every hurdle's word and time. **Start a rematch** makes a new race with new words; others get a one-tap **Join the rematch**.
 
