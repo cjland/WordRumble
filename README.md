@@ -30,6 +30,15 @@ Most of the time it's **just phones**: the host plays on their own phone and run
 7. The host can **Pause** (boards lock, the clock stops). To continue, the host taps **Continue** and everyone taps **Ready to continue**. Paused time never counts. **End hurdle** moves everyone on if someone is stuck.
 8. At the end: **You Won!** / **… wins!**, podium cards and the table with every hurdle's word and time. **Start a rematch** makes a new race with new words; others get a one-tap **Join the rematch**.
 
+### Matchups: the same people, again and again
+
+Each phone remembers its player, so joining is one tap. When the same people **finish** a race together, it becomes a **matchup** (e.g. "John vs Sarah") and every finished race after that adds to its stats. Races ended early by the host don't count.
+
+- **Rematch:** at the end of a race, *anyone* can tap **🔁 Rematch!**: same settings, new words. Whoever starts it runs it from their phone; the others get **Join the rematch**.
+- **Come back later:** the home page shows **Your matchups** with **▶ Continue** (a new race with the same people and settings) and **📊 Stats**. The other person opens the matchup link (or their home page) and taps **Join the next race**.
+- **Stats** (`/m/CODE`): head-to-head score, current and longest winning streaks, recent form, the last 7 days day by day, records (fastest hurdle, fastest clean race, fewest tries), side-by-side averages, wins by scoring mode, and recent races. Words already played in a matchup aren't reused.
+- Matchup stats are kept permanently; races themselves are still cleared after 7 days.
+
 **Testing alone:** in the lobby press **+ Add 3 demo players** (on in development; set `ENABLE_DEMO_TOOLS=true` in production). With a TV game, **👀 Watch demo players** shows each bot's phone live.
 
 ## Setting it up on Neon + Vercel

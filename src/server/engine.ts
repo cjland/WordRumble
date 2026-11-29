@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
-import { games, guesses, hurdles, players, type Game, type GameSettings, type Hurdle, type Player, type Scoring } from "@/db/schema";
+import { games, guesses, hurdles, players, rivalries, type Game, type GameSettings, type Hurdle, type Player, type Scoring } from "@/db/schema";
 import { ANSWERS } from "@/data/answers";
 import { newGameCode, newToken, hashToken } from "@/lib/crypto";
 import { env } from "@/lib/env";
@@ -19,6 +19,7 @@ import {
 } from "@/lib/rules";
 import { isValidWord } from "@/lib/words";
 import { normalizeName } from "@/lib/text";
+import { recordResults } from "./matchups";
 
 const GAME_TTL_DAYS = 7;
 export const MAX_PLAYERS = 30;
@@ -38,10 +39,12 @@ export async function findGame(db: Q, code: string): Promise<Game> {
   return game;
 }
 
-/** Picks n different random answers. */
-export function randomWords(n = HURDLE_COUNT, rand: () => number = Math.random): string[] {
+/** Picks n different random answers, avoiding `avoid` (e.g. words a matchup has already had) while enough remain. */
+export function randomWords(n = HURDLE_COUNT, rand: () => number = Math.random, avoid: readonly string[] = []): string[] {
+  const skip = new Set(avoid);
+  const pool = ANSWERS.length - skip.size >= n * 4 ? ANSWERS.filter((w) => !skip.has(w)) : ANSWERS;
   const out = new Set<string>();
-  while (out.size < n) out.add(ANSWERS[Math.floor(rand() * ANSWERS.length)]);
+  while (out.size < n) out.add(pool[Math.floor(rand() * pool.length)]);
   return [...out];
 }
 
@@ -66,11 +69,15 @@ export async function createGame(
     secondsPerTry?: number;
     blankKey?: boolean;
     sameWords?: boolean;
+    /** Start this race inside a matchup (continue / rematch). */
+    rivalryId?: string | null;
+    /** Words to avoid (already played in the matchup). */
+    avoid?: readonly string[];
   },
 ): Promise<Game> {
   const custom = Boolean(input.words?.some((w) => w.trim()));
   if (custom && input.sameWords === false) throw new ApiError("VALIDATION", "Typed words are the same for everyone. Pick random words for different words per player.");
-  const words = custom ? checkCustomWords(input.words!) : randomWords();
+  const words = custom ? checkCustomWords(input.words!) : randomWords(HURDLE_COUNT, Math.random, input.avoid ?? []);
   const settings: GameSettings = {
     penaltySeconds: input.penaltySeconds,
     customWords: custom,
@@ -89,6 +96,7 @@ export async function createGame(
           title: input.title,
           settings,
           words,
+          rivalryId: input.rivalryId ?? null,
           expiresAt: new Date(Date.now() + GAME_TTL_DAYS * 86400_000),
         })
         .returning();
@@ -100,10 +108,13 @@ export async function createGame(
   throw new ApiError("INTERNAL", "Couldn't create a game code. Please try again.");
 }
 
-/** A rematch: a new game with the same settings (fresh random words unless the host typed them). */
+/** A rematch: a new game with the same settings and new random words (avoiding the matchup's old ones). */
 export async function createRematch(db: DB, game: Game): Promise<Game> {
   if (game.nextCode) return findGame(db, game.nextCode);
+  const [r] = game.rivalryId ? await db.select().from(rivalries).where(eq(rivalries.id, game.rivalryId)) : [];
   const next = await createGame(db, {
+    rivalryId: game.rivalryId,
+    avoid: r?.usedWords ?? [],
     title: game.title,
     penaltySeconds: game.settings.penaltySeconds,
     scoring: game.settings.scoring,
@@ -168,6 +179,14 @@ export async function joinGame(
 
 async function bump(db: Q, gameId: string) {
   await db.update(games).set({ version: sql`${games.version} + 1`, updatedAt: new Date() }).where(eq(games.id, gameId));
+}
+
+export async function setCaptain(db: DB, gameId: string, playerId: string) {
+  await db.update(games).set({ captainPlayerId: playerId }).where(and(eq(games.id, gameId), sql`${games.captainPlayerId} is null`));
+}
+
+export async function linkProfile(db: DB, playerId: string, profileId: string) {
+  await db.update(players).set({ profileId }).where(eq(players.id, playerId));
 }
 
 export async function setReady(db: DB, game: Game, player: Player, ready: boolean) {
@@ -360,11 +379,13 @@ export async function startRace(db: DB, gameId: string, opts: { allowUnready: bo
     const now = await dbNow(tx);
     const startsAt = new Date(now.getTime() + COUNTDOWN_MS);
     const different = game.settings.sameWords === false;
+    const [r] = game.rivalryId ? await tx.select().from(rivalries).where(eq(rivalries.id, game.rivalryId)) : [];
+    const avoid = r?.usedWords ?? [];
     for (const p of ready) {
       // Different-words games: each racer gets their own five words.
       await tx
         .update(players)
-        .set({ racing: true, words: different ? randomWords() : null })
+        .set({ racing: true, words: different ? randomWords(HURDLE_COUNT, Math.random, avoid) : null })
         .where(eq(players.id, p.id));
     }
     await tx
@@ -414,6 +435,8 @@ async function finish(tx: Tx, gameId: string) {
     .update(games)
     .set({ phase: "FINISHED", finishedAt: now, version: sql`${games.version} + 1`, updatedAt: now })
     .where(eq(games.id, gameId));
+  // Save the results into the players' matchup (only when everyone finished the race).
+  await recordResults(tx, gameId, now);
 }
 
 export type GuessResult = {

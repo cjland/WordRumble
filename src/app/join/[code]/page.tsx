@@ -6,7 +6,13 @@ import { Logo } from "@/components/ui";
 import { api, ApiClientError } from "@/lib/client/api";
 import { PIECES } from "@/lib/pieces";
 
-type Info = { code: string; title: string; phase: string; me: { name: string; piece: string } | null };
+type Info = {
+  code: string;
+  title: string;
+  phase: string;
+  me: { name: string; piece: string } | null;
+  profile: { name: string; piece: string } | null;
+};
 
 export default function JoinPage() {
   return (
@@ -31,6 +37,11 @@ function Join() {
     api<Info>(`/api/games/${code}/info`)
       .then((i) => {
         setInfo(i);
+        if (!i.me && i.profile) {
+          // Remembered from last time on this phone.
+          setName(i.profile.name);
+          setPiece(i.profile.piece);
+        }
         if (i.me) {
           // Already in this game on this phone: straight back in (unless they want to edit).
           if (!edit) router.replace(`/play/${code}`);

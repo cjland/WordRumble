@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ApiError } from "@/lib/errors";
-import { requireHost } from "@/server/auth";
+import { requireController } from "@/server/context";
 import { demoToolsEnabled } from "@/lib/env";
 import { addDemoBots, createRematch, endHurdle, endRace, pauseRace, proceedNow, resumeRace, findGame, removePlayer, startRace } from "@/server/engine";
 import { json, normalizeCode, readJson, route } from "@/server/http";
@@ -19,8 +19,8 @@ const body = z.discriminatedUnion("action", [
 ]);
 
 export const POST = route<Ctx>(async (req, ctx, db) => {
-  await requireHost(db, req);
   const game = await findGame(db, normalizeCode((await ctx.params).code));
+  await requireController(db, req, game);
   const input = await readJson(req, body);
   switch (input.action) {
     case "start":

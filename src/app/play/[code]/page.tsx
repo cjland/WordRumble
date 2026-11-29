@@ -6,6 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import { Board } from "@/components/Board";
 import { FinalResults } from "@/components/FinalResults";
 import { HowToPlay } from "@/components/HowToPlay";
+import { MatchupCard } from "@/components/Matchup";
 import { Standings } from "@/components/Standings";
 import { Countdown, Flag, HurdleTrack, Logo, MiniGrid, Piece, QR, hurdleName, stillGoing, useConfetti } from "@/components/ui";
 import { useGameState, useServerNow } from "@/hooks/useGameState";
@@ -413,6 +414,11 @@ function Lobby({ state, me, onChange, readOnly, host }: { state: GameStateDTO; m
         <p className="text-muted mt-3 text-center text-sm">{me.ready ? "Waiting for the host to start the race…" : "Tap when you're ready to race."}</p>
       )}
       <p className="text-muted mt-3 text-sm">Winner: {SCORING_LABEL[state.scoring]}</p>
+      {state.matchupCode && !readOnly && (
+        <div className="mt-4 flex w-full justify-center">
+          <MatchupCard code={state.matchupCode} />
+        </div>
+      )}
       {others.length > 0 && (
         <div className="mt-4 w-full max-w-sm">
           <h2 className="text-muted mb-2 text-sm">Also here</h2>
@@ -473,34 +479,41 @@ function Final({ state, me, readOnly, host }: { state: GameStateDTO; me: Me; rea
   return (
     <div className="flex flex-col items-center gap-4 p-4">
       <Logo height={52} />
-      <FinalResults state={state} meId={me.id} />
       {!readOnly && <Rematch state={state} host={host} />}
+      {state.matchupCode && !readOnly && <MatchupCard code={state.matchupCode} justFinished />}
+      <FinalResults state={state} meId={me.id} />
+      {!readOnly && (
+        <Link href="/" className="text-muted text-sm underline">
+          Done for now — back to home
+        </Link>
+      )}
     </div>
   );
 }
 
-function Rematch({ state, host }: { state: GameStateDTO; host: boolean }) {
+/** Anyone who raced can start the rematch (same settings, new words); the others get a one-tap join. */
+function Rematch({ state }: { state: GameStateDTO; host?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  if (!state.me || (!state.nextCode && !host)) return null;
+  if (!state.me) return null;
   const go = async () => {
     setBusy(true);
     try {
-      let next = state.nextCode;
-      if (!next) {
-        const r = await api<{ code: string }>(`/api/games/${state.code}/action`, { method: "POST", body: { action: "rematch" } });
-        next = r.code;
+      if (state.nextCode) {
+        await api(`/api/games/${state.nextCode}/join`, { method: "POST", body: { name: state.me!.name, piece: state.me!.piece } });
+        router.push(`/play/${state.nextCode}`);
+      } else {
+        const r = await api<{ code: string }>(`/api/games/${state.code}/rematch`, { method: "POST" });
+        router.push(`/play/${r.code}`);
       }
-      await api(`/api/games/${next}/join`, { method: "POST", body: { name: state.me!.name, piece: state.me!.piece } });
-      router.push(`/play/${next}`);
     } catch {
       setBusy(false);
       if (state.nextCode) router.push(`/join/${state.nextCode}`);
     }
   };
   return (
-    <button type="button" className="btn btn-primary mt-2 px-8 text-xl" onClick={go} disabled={busy}>
-      {state.nextCode ? "Join the rematch →" : "Start a rematch →"}
+    <button type="button" className="btn btn-primary mt-2 w-full max-w-sm py-4 text-xl" onClick={go} disabled={busy}>
+      {state.nextCode ? "Join the rematch →" : "🔁 Rematch!"}
     </button>
   );
 }

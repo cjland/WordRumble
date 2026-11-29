@@ -361,3 +361,85 @@ test("no page scrolls sideways, and the dashboard doesn't shift between tabs", a
   await expect(tv.getByText(/wins!/)).toBeVisible();
   await noSideScroll(tv, "TV results");
 });
+
+/** Plays a whole race on the given phones, answering from the database; the first phone finishes each hurdle first. */
+async function playWholeRace(pages: Page[], code: string) {
+  const words = await wordsFor(code);
+  for (let idx = 0; idx < 5; idx++) {
+    for (const p of pages) {
+      await waitForHurdle(p, idx);
+      await typeWord(p, words[idx]);
+      await p.waitForTimeout(150);
+    }
+    if (idx < 4) await readyUp(...pages);
+  }
+}
+
+test("matchups: rematch by either player, stats build up, continue later", async ({ browser }) => {
+  test.setTimeout(300_000);
+  // John hosts on his phone (just phones) and plays Sarah.
+  const john = await phone(browser);
+  await hostSignIn(john);
+  await john.getByText("Just phones").click();
+  await john.getByRole("button", { name: /Create race/ }).click();
+  await expect(john).toHaveURL(/\/join\/[A-Z0-9]{6}$/);
+  let code = john.url().split("/").pop()!;
+  await john.getByLabel("Your name").fill("John");
+  await john.getByRole("button", { name: "Join the race" }).click();
+  const sarah = await phone(browser);
+  await sarah.goto(`/join/${code}`);
+  await sarah.getByLabel("Your name").fill("Sarah");
+  await sarah.getByRole("button", { name: "Owl", exact: true }).click();
+  await sarah.getByRole("button", { name: "Join the race" }).click();
+  for (const p of [john, sarah]) await p.getByRole("button", { name: "I'm ready!" }).click();
+  await john.getByRole("button", { name: /Start the race/ }).click();
+  await playWholeRace([john, sarah], code);
+  await expect(john.getByText("You Won!")).toBeVisible();
+  // The matchup appears after the first finished race.
+  await expect(john.getByText("Matchup after this race")).toBeVisible();
+  await expect(sarah.getByText("John leads 1–0")).toBeVisible();
+
+  // Sarah (not the host) starts the rematch and runs it from her phone.
+  const first = code;
+  await sarah.getByRole("button", { name: "🔁 Rematch!" }).click();
+  await expect(sarah).toHaveURL(new RegExp(`/play/(?!${first})[A-Z0-9]{6}$`));
+  code = sarah.url().split("/").pop()!;
+  await expect(sarah.getByText("Scan to join")).toBeVisible();
+  await john.getByRole("button", { name: "Join the rematch →" }).click();
+  await expect(john).toHaveURL(new RegExp(`/play/${code}$`));
+  await expect(john.getByText("John leads 1–0")).toBeVisible(); // matchup card in the lobby
+  for (const p of [sarah, john]) await p.getByRole("button", { name: "I'm ready!" }).click();
+  await sarah.getByRole("button", { name: /Start the race \(2 ready\)/ }).click();
+  await playWholeRace([sarah, john], code);
+  await expect(sarah.getByText("You Won!")).toBeVisible();
+  await expect(sarah.getByText("All square at 1–1")).toBeVisible();
+
+  // Stats page.
+  await sarah.getByRole("link", { name: /See all matchup stats/ }).click();
+  await expect(sarah).toHaveURL(/\/m\/[A-Z0-9]{6}$/);
+  const matchupUrl = sarah.url();
+  await expect(sarah.getByRole("heading", { name: "John vs Sarah" })).toBeVisible();
+  await expect(sarah.getByText("2 races")).toBeVisible();
+  await expect(sarah.getByText(/won the last race/)).toBeVisible();
+  await expect(sarah.getByText("Today").first()).toBeVisible();
+  await shot(sarah, "matchup-page");
+  if (SHOTS) await sarah.screenshot({ path: `${SHOTS}/matchup-page-full.png`, fullPage: true });
+
+  // Later: Sarah opens the home page and continues the matchup; John joins from the matchup link.
+  await sarah.goto("/");
+  await expect(sarah.getByText("Your matchups")).toBeVisible();
+  await shot(sarah, "home-matchups");
+  await sarah.getByRole("button", { name: /Continue/ }).click();
+  await expect(sarah).toHaveURL(new RegExp(`/play/(?!${code})[A-Z0-9]{6}$`));
+  const next = sarah.url().split("/").pop()!;
+  await expect(sarah.getByRole("button", { name: /Start the race/ })).toBeVisible();
+  await john.goto(matchupUrl);
+  await john.getByRole("button", { name: "▶ Join the next race" }).click();
+  await expect(john).toHaveURL(new RegExp(`/play/${next}$`));
+  await expect(john.getByRole("button", { name: "I'm ready!" })).toBeVisible();
+
+  // Someone outside the matchup can't see it.
+  const stranger = await phone(browser);
+  await stranger.goto(matchupUrl);
+  await expect(stranger.getByText(/only for the people in it/)).toBeVisible();
+});

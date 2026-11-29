@@ -19,7 +19,7 @@ export async function testDb(): Promise<DB> {
 }
 
 export async function resetGames(d: DB) {
-  await d.execute(sql`truncate games, host_sessions, rate_limits cascade`);
+  await d.execute(sql`truncate games, host_sessions, rate_limits, race_results, rivalry_members, rivalries, profiles cascade`);
 }
 
 export async function closeTestDb() {

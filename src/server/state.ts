@@ -1,7 +1,7 @@
 import "server-only";
 import { asc, eq, inArray } from "drizzle-orm";
 import type { DB } from "@/db/client";
-import { games, guesses, hurdles, players, type Game, type Guess, type Hurdle, type Player } from "@/db/schema";
+import { games, guesses, hurdles, players, rivalries, type Game, type Guess, type Hurdle, type Player } from "@/db/schema";
 import { displayKey } from "@/lib/crypto";
 import { wordsFor } from "./engine";
 import type { GameStateDTO, MeDTO, PublicHurdleDTO, RacerDTO } from "@/lib/dto";
@@ -109,7 +109,12 @@ export async function buildState(db: DB, game: Game, view: View, me: Player | nu
     // A hurdle's word is shown to all once every racer is past it.
     roundWords: game.words.map((w, i) => (same && revealed(i) ? w.toUpperCase() : null)),
     nextCode: game.nextCode,
+    matchupCode: null,
   };
+  if (game.rivalryId) {
+    const [r] = await db.select({ code: rivalries.code }).from(rivalries).where(eq(rivalries.id, game.rivalryId));
+    state.matchupCode = r?.code ?? null;
+  }
 
   if (view !== "player" && game.nextCode) {
     const [next] = await db.select({ id: games.id }).from(games).where(eq(games.code, game.nextCode)).limit(1);

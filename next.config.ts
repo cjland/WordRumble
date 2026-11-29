@@ -47,6 +47,7 @@ const nextConfig: NextConfig = {
       { source: "/join/:path*", headers: privateHeaders },
       { source: "/play/:path*", headers: privateHeaders },
       { source: "/display/:path*", headers: privateHeaders },
+      { source: "/m/:path*", headers: privateHeaders },
       {
         source: "/:path*",
         headers: [

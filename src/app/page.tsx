@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { MyMatchups } from "@/components/MyMatchups";
 import { Logo } from "@/components/ui";
 
 export default function Home() {
@@ -40,6 +41,7 @@ export default function Home() {
           Join
         </button>
       </form>
+      <MyMatchups />
       <div className="text-muted text-center">
         Running the race?{" "}
         <Link href="/host" className="text-accent font-semibold underline underline-offset-4">

@@ -128,4 +128,68 @@ BEGIN
 END
 $migration$;
 
+-- Migration 0004_matchups (skipped if already applied)
+DO $migration$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM drizzle.__drizzle_migrations WHERE created_at = 1795969755054) THEN
+    EXECUTE $stmt$CREATE TABLE "profiles" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"token_hash" text NOT NULL,
+	"name" text NOT NULL,
+	"piece" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"last_seen_at" timestamp with time zone DEFAULT now() NOT NULL
+)$stmt$;
+    EXECUTE $stmt$CREATE TABLE "race_results" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"rivalry_id" uuid NOT NULL,
+	"game_code" text NOT NULL,
+	"finished_at" timestamp with time zone NOT NULL,
+	"scoring" text NOT NULL,
+	"profile_id" uuid NOT NULL,
+	"name" text NOT NULL,
+	"piece" text NOT NULL,
+	"place" integer NOT NULL,
+	"score" integer NOT NULL,
+	"total_ms" integer NOT NULL,
+	"tries" integer NOT NULL,
+	"solved" integer NOT NULL,
+	"missed" integer NOT NULL,
+	"best_hurdle_ms" integer
+)$stmt$;
+    EXECUTE $stmt$CREATE TABLE "rivalries" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"code" text NOT NULL,
+	"member_key" text NOT NULL,
+	"name" text NOT NULL,
+	"settings" jsonb NOT NULL,
+	"used_words" text[] DEFAULT '{}'::text[] NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"last_played_at" timestamp with time zone DEFAULT now() NOT NULL
+)$stmt$;
+    EXECUTE $stmt$CREATE TABLE "rivalry_members" (
+	"rivalry_id" uuid NOT NULL,
+	"profile_id" uuid NOT NULL
+)$stmt$;
+    EXECUTE $stmt$ALTER TABLE "games" ADD COLUMN "rivalry_id" uuid$stmt$;
+    EXECUTE $stmt$ALTER TABLE "games" ADD COLUMN "captain_player_id" uuid$stmt$;
+    EXECUTE $stmt$ALTER TABLE "players" ADD COLUMN "profile_id" uuid$stmt$;
+    EXECUTE $stmt$ALTER TABLE "race_results" ADD CONSTRAINT "race_results_rivalry_id_rivalries_id_fk" FOREIGN KEY ("rivalry_id") REFERENCES "public"."rivalries"("id") ON DELETE cascade ON UPDATE no action$stmt$;
+    EXECUTE $stmt$ALTER TABLE "race_results" ADD CONSTRAINT "race_results_profile_id_profiles_id_fk" FOREIGN KEY ("profile_id") REFERENCES "public"."profiles"("id") ON DELETE cascade ON UPDATE no action$stmt$;
+    EXECUTE $stmt$ALTER TABLE "rivalry_members" ADD CONSTRAINT "rivalry_members_rivalry_id_rivalries_id_fk" FOREIGN KEY ("rivalry_id") REFERENCES "public"."rivalries"("id") ON DELETE cascade ON UPDATE no action$stmt$;
+    EXECUTE $stmt$ALTER TABLE "rivalry_members" ADD CONSTRAINT "rivalry_members_profile_id_profiles_id_fk" FOREIGN KEY ("profile_id") REFERENCES "public"."profiles"("id") ON DELETE cascade ON UPDATE no action$stmt$;
+    EXECUTE $stmt$CREATE UNIQUE INDEX "profiles_token_uq" ON "profiles" USING btree ("token_hash")$stmt$;
+    EXECUTE $stmt$CREATE UNIQUE INDEX "race_results_game_profile_uq" ON "race_results" USING btree ("game_code","profile_id")$stmt$;
+    EXECUTE $stmt$CREATE INDEX "race_results_rivalry_idx" ON "race_results" USING btree ("rivalry_id","finished_at")$stmt$;
+    EXECUTE $stmt$CREATE UNIQUE INDEX "rivalries_code_uq" ON "rivalries" USING btree ("code")$stmt$;
+    EXECUTE $stmt$CREATE UNIQUE INDEX "rivalries_member_key_uq" ON "rivalries" USING btree ("member_key")$stmt$;
+    EXECUTE $stmt$CREATE UNIQUE INDEX "rivalry_members_uq" ON "rivalry_members" USING btree ("rivalry_id","profile_id")$stmt$;
+    EXECUTE $stmt$CREATE INDEX "rivalry_members_profile_idx" ON "rivalry_members" USING btree ("profile_id")$stmt$;
+    EXECUTE $stmt$ALTER TABLE "games" ADD CONSTRAINT "games_rivalry_id_rivalries_id_fk" FOREIGN KEY ("rivalry_id") REFERENCES "public"."rivalries"("id") ON DELETE set null ON UPDATE no action$stmt$;
+    EXECUTE $stmt$ALTER TABLE "players" ADD CONSTRAINT "players_profile_id_profiles_id_fk" FOREIGN KEY ("profile_id") REFERENCES "public"."profiles"("id") ON DELETE set null ON UPDATE no action$stmt$;
+    INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('fbe4c0ec5fc77ef8a0f093b9c93d38cd07430d0ae7f588fdd69844b3631342c8', 1795969755054);
+  END IF;
+END
+$migration$;
+
 SELECT 'ready' AS word_rumble_database;

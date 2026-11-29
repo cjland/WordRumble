@@ -18,6 +18,15 @@ A family word-race game. Everyone scans a QR code on their phone, enters a name,
 - Unfinished players (host ends early) rank below finishers, by hurdles completed then score.
 - Play with or without a TV: "Just phones" (default) sends the host to join on their own phone, with host controls on the phone (QR in the lobby, Start, Pause/Continue, Start now, End hurdle, End race, rematch). "With a TV" uses the host console + TV display.
 
+## Matchups (same people, over and over)
+- Each phone remembers its player (profiles table, `hd_profile` cookie, ~400 days): name + racer prefill on join.
+- When a race finishes normally (every racer finished all hurdles, all have profiles, 2+ distinct people), results are saved permanently to race_results under the matchup for that exact set of people (rivalries, keyed by sorted profile ids; created on first finish; name e.g. "John vs Sarah", kept stable). Races the host ended early don't count. Games still expire after 7 days; race_results don't.
+- Anyone who raced can start the rematch (`/api/games/[code]/rematch`): same settings, new words, same matchup; the starter becomes the race's captain (games.captain_player_id) and gets host controls on their phone. Host controls = host cookie OR captain.
+- Matchup page `/m/[code]` (members by profile, or the host): head-to-head, current/longest streaks, recent form, last 7 days (phone's time zone), records (fastest hurdle, fastest clean race, fewest tries), side-by-side averages, wins by scoring mode, recent races; "Start a new race" / "Join the next race" (`/api/m/[code]/race`: joins the open lobby or creates a race with the matchup's last settings; creator is captain).
+- New words avoid the matchup's used_words while enough remain.
+- Home page lists "Your matchups" (Stats, Continue); host dashboard has a Matchups tab (all) and "Continue a matchup" under Create.
+- Draw = shared first place.
+
 ## Screens
 - `/` landing: join by code, link to hosting.
 - `/host` password login (HOST_PASSWORD, 30-day session), tabs Races / History / Sign out. Create a New Race: title, penalty, how you're playing (just phones / with a TV), winner decided by (time / tries / tries + time with seconds per try), word list (random / typed). History: recent races, delete, delete expired.

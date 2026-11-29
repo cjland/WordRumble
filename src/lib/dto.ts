@@ -94,6 +94,8 @@ export type GameStateDTO = {
   /** Each hurdle's word once everyone has finished that hurdle (null until then). */
   roundWords: (string | null)[];
   nextCode: string | null;
+  /** The matchup this race belongs to (for the stats link and summary). */
+  matchupCode: string | null;
   /** For the TV/host: the rematch's display key, so the TV can follow along. */
   nextDisplayKey?: string;
   me?: MeDTO & { isBot?: boolean; checkedIn: boolean };

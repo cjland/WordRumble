@@ -3,6 +3,7 @@
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 import { HowToPlay } from "@/components/HowToPlay";
+import { MatchupCard } from "@/components/Matchup";
 import { FinalResults } from "@/components/FinalResults";
 import { Standings } from "@/components/Standings";
 import { Countdown, Logo, Piece, QR, RaceBoard, hurdleName, stillGoing, useConfetti } from "@/components/ui";
@@ -120,6 +121,7 @@ function Results({ state }: { state: GameStateDTO }) {
     <div className="flex flex-1 flex-col items-center gap-4">
       <Logo height={80} />
       <FinalResults state={state} big />
+      {state.matchupCode && <MatchupCard code={state.matchupCode} justFinished />}
     </div>
   );
 }

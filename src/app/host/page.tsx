@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { MyMatchups } from "@/components/MyMatchups";
 import { CrossedFlags, Flag, Logo } from "@/components/ui";
 import { api, ApiClientError } from "@/lib/client/api";
 import type { Scoring } from "@/lib/rules";
@@ -11,7 +12,7 @@ type GameRow = { code: string; title: string; phase: string; createdAt: string; 
 
 export default function HostPage() {
   const [host, setHost] = useState<boolean | null>(null);
-  const [tab, setTab] = useState<"races" | "history">("races");
+  const [tab, setTab] = useState<"races" | "matchups" | "history">("races");
   useEffect(() => {
     api<{ host: boolean }>("/api/host/me").then((r) => setHost(r.host)).catch(() => setHost(false));
   }, []);
@@ -24,6 +25,7 @@ export default function HostPage() {
         {host && (
           <div className="flex items-center gap-1 text-base">
             <TabButton active={tab === "races"} onClick={() => setTab("races")} icon="🏆" label="Races" />
+            <TabButton active={tab === "matchups"} onClick={() => setTab("matchups")} icon="⚔️" label="Matchups" />
             <TabButton active={tab === "history"} onClick={() => setTab("history")} icon="🕘" label="History" />
             <button
               className="text-muted flex items-center gap-1.5 rounded-lg px-3 py-2 hover:text-white"
@@ -42,7 +44,12 @@ export default function HostPage() {
       ) : !host ? (
         <Login onDone={() => setHost(true)} />
       ) : tab === "races" ? (
-        <CreateRace />
+        <>
+          <CreateRace />
+          <MyMatchups title="Continue a matchup" />
+        </>
+      ) : tab === "matchups" ? (
+        <MyMatchups all title="All matchups" />
       ) : (
         <History />
       )}

@@ -35,6 +35,87 @@ export type GameSettings = {
   sameWords?: boolean;
 };
 
+/** A person on a phone, remembered across races by a long-lived cookie (no account). */
+export const profiles = pgTable(
+  "profiles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tokenHash: text("token_hash").notNull(),
+    name: text("name").notNull(),
+    piece: text("piece").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    lastSeenAt: ts("last_seen_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("profiles_token_uq").on(t.tokenHash)],
+);
+
+/** A matchup: the same set of people racing again and again ("John vs Sarah"). */
+export const rivalries = pgTable(
+  "rivalries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Permanent short code for the matchup link (/m/CODE). */
+    code: text("code").notNull(),
+    /** Sorted profile ids joined with "," — one matchup per set of people. */
+    memberKey: text("member_key").notNull(),
+    name: text("name").notNull(),
+    /** Settings of the last race, used when continuing. */
+    settings: jsonb("settings").$type<GameSettings>().notNull(),
+    /** Every word already played in this matchup, so new races avoid repeats. */
+    usedWords: text("used_words").array().notNull().default(sql`'{}'::text[]`),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    lastPlayedAt: ts("last_played_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("rivalries_code_uq").on(t.code), uniqueIndex("rivalries_member_key_uq").on(t.memberKey)],
+);
+
+export const rivalryMembers = pgTable(
+  "rivalry_members",
+  {
+    rivalryId: uuid("rivalry_id")
+      .notNull()
+      .references(() => rivalries.id, { onDelete: "cascade" }),
+    profileId: uuid("profile_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+  },
+  (t) => [uniqueIndex("rivalry_members_uq").on(t.rivalryId, t.profileId), index("rivalry_members_profile_idx").on(t.profileId)],
+);
+
+/**
+ * One row per racer per finished race in a matchup. Kept permanently (games themselves are
+ * deleted after 7 days), so matchup stats build up over time.
+ */
+export const raceResults = pgTable(
+  "race_results",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    rivalryId: uuid("rivalry_id")
+      .notNull()
+      .references(() => rivalries.id, { onDelete: "cascade" }),
+    gameCode: text("game_code").notNull(),
+    finishedAt: ts("finished_at").notNull(),
+    scoring: text("scoring").notNull(),
+    profileId: uuid("profile_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    piece: text("piece").notNull(),
+    place: integer("place").notNull(),
+    score: integer("score").notNull(),
+    totalMs: integer("total_ms").notNull(),
+    tries: integer("tries").notNull(),
+    solved: integer("solved").notNull(),
+    missed: integer("missed").notNull(),
+    /** Fastest single solved hurdle in this race (null if none solved). */
+    bestHurdleMs: integer("best_hurdle_ms"),
+  },
+  (t) => [
+    uniqueIndex("race_results_game_profile_uq").on(t.gameCode, t.profileId),
+    index("race_results_rivalry_idx").on(t.rivalryId, t.finishedAt),
+  ],
+);
+
 export const games = pgTable(
   "games",
   {
@@ -56,8 +137,12 @@ export const games = pgTable(
     readyFor: text("ready_for"),
     /** Identifies the current ready check; players who tapped Ready carry the same token. */
     readyToken: text("ready_token"),
-    /** Set when the host starts a rematch: phones offer a one-tap join. */
+    /** Set when someone starts a rematch: phones offer a one-tap join. */
     nextCode: text("next_code"),
+    /** The matchup this race belongs to (set when started from one, or when it finishes). */
+    rivalryId: uuid("rivalry_id").references(() => rivalries.id, { onDelete: "set null" }),
+    /** A player who may run this race from their phone (whoever started a rematch / continued a matchup). */
+    captainPlayerId: uuid("captain_player_id"),
     version: integer("version").notNull().default(0),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
@@ -93,6 +178,8 @@ export const players = pgTable(
     readyToken: text("ready_token"),
     /** This racer's own five words when the game gives everyone different words (else null). */
     words: text("words").array(),
+    /** The phone's remembered profile (for matchups and stats). */
+    profileId: uuid("profile_id").references(() => profiles.id, { onDelete: "set null" }),
     joinedAt: ts("joined_at").notNull().defaultNow(),
   },
   (t) => [
@@ -171,6 +258,9 @@ export const rateLimits = pgTable(
 );
 
 export type Game = typeof games.$inferSelect;
+export type Profile = typeof profiles.$inferSelect;
+export type Rivalry = typeof rivalries.$inferSelect;
+export type RaceResult = typeof raceResults.$inferSelect;
 export type Player = typeof players.$inferSelect;
 export type Hurdle = typeof hurdles.$inferSelect;
 export type Guess = typeof guesses.$inferSelect;
