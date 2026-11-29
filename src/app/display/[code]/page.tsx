@@ -76,6 +76,13 @@ function Display() {
         </>
       )}
       {state.phase === "FINISHED" && <Results state={state} />}
+      {state.phase === "CANCELLED" && (
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
+          <Logo variant="full" height={200} />
+          <h1 className="font-display text-6xl font-bold">This race was closed</h1>
+          <p className="text-muted text-3xl">Waiting for the next one…</p>
+        </div>
+      )}
     </main>
   );
 }

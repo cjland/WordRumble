@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
 import { games, hurdles, players } from "@/db/schema";
-import { checkIn, createGame, endHurdle, endRace, findGame, giveUp, joinGame, pauseRace, proceedNow, resumeRace, setReady, startRace, submitGuess } from "@/server/engine";
+import { checkIn, closeRace, createGame, endHurdle, endRace, findGame, giveUp, joinGame, pauseRace, proceedNow, resumeRace, setReady, startRace, submitGuess } from "@/server/engine";
 import { buildState } from "@/server/state";
 import { closeTestDb, resetGames, testDb } from "../support/db";
 
@@ -247,6 +247,21 @@ describe("a race", () => {
     expect(bob.totalMs).toBeGreaterThanOrEqual(60000);
     // Giving up twice is harmless.
     await giveUp(db, game.id, ps[1].id, 0);
+  });
+
+  it("closing a race: cancelled in the lobby, ended mid-race; closing twice is harmless", async () => {
+    const lobby = await createGame(db, { title: "L", penaltySeconds: 60 });
+    await joinGame(db, await findGame(db, lobby.code), { name: "Ann", piece: "fox" }, null);
+    await closeRace(db, lobby.id);
+    const closed = await findGame(db, lobby.code);
+    expect(closed.phase).toBe("CANCELLED");
+    await expect(joinGame(db, closed, { name: "Late", piece: "cat" }, null)).rejects.toMatchObject({ code: "GAME_CLOSED" });
+    await closeRace(db, lobby.id);
+    expect((await findGame(db, lobby.code)).phase).toBe("CANCELLED");
+
+    const { game } = await setup();
+    await closeRace(db, game.id);
+    expect((await findGame(db, game.code)).phase).toBe("FINISHED");
   });
 
   it("rejects non-words, wrong rows, double submits and guesses during a break", async () => {

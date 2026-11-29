@@ -72,8 +72,8 @@ function Join() {
       {info && <p className="text-muted mt-1">{info.title}</p>}
       {closed ? (
         <div className="panel mt-10 p-6 text-center">
-          <p className="font-display text-2xl">This race has already started.</p>
-          <p className="text-muted mt-2">Ask the host to start a rematch and scan again.</p>
+          <p className="font-display text-2xl">{info?.phase === "CANCELLED" ? "This race was closed." : "This race has already started."}</p>
+          <p className="text-muted mt-2">{info?.phase === "CANCELLED" ? "Ask for the new code." : "Ask the host to start a rematch and scan again."}</p>
         </div>
       ) : (
         <form onSubmit={submit} className="mt-8 flex w-full flex-col gap-5">

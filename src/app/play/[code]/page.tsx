@@ -54,6 +54,7 @@ function Play() {
   const readOnly = Boolean(watch);
   const host = state.amHost && !readOnly;
 
+  if (state.phase === "CANCELLED") return <Closed state={state} />;
   if (state.phase === "LOBBY") return <Lobby state={state} me={me} onChange={refresh} readOnly={readOnly} host={host} />;
 
   const opensAt = state.hurdleOpensAt ? new Date(state.hurdleOpensAt).getTime() : 0;
@@ -382,9 +383,19 @@ function Lobby({ state, me, onChange, readOnly, host }: { state: GameStateDTO; m
           <div className="font-mono text-3xl font-bold tracking-widest">{state.code}</div>
           <div className="text-muted text-xs break-all">{prettyUrl(joinUrl)}</div>
           <SharePanel code={state.code} url={joinUrl} title={state.title} compact />
-          <Link href={`/host/${state.code}`} className="text-muted mt-1 text-sm underline">
-            Open the host screen
-          </Link>
+          <div className="mt-1 flex items-center gap-4 text-sm">
+            <Link href={`/host/${state.code}`} className="text-muted underline">
+              Open the host screen
+            </Link>
+            <button
+              type="button"
+              className="text-bad underline"
+              disabled={hostBusy}
+              onClick={() => confirm("Close this race? Anyone who joined will see it was closed.") && act({ action: "close" })}
+            >
+              Close this race
+            </button>
+          </div>
         </div>
       )}
       <div className="mt-4 flex flex-col items-center">
@@ -447,6 +458,31 @@ function Lobby({ state, me, onChange, readOnly, host }: { state: GameStateDTO; m
 }
 
 /* ---------------- After the race ---------------- */
+
+function Closed({ state }: { state: GameStateDTO }) {
+  return (
+    <main className="stage flex min-h-dvh flex-col items-center gap-4 p-6 text-center">
+      <Logo height={64} />
+      <div className="panel mt-6 max-w-sm p-6">
+        <div className="text-5xl" aria-hidden>
+          🚪
+        </div>
+        <h1 className="font-display mt-2 text-3xl font-bold">This race was closed</h1>
+        <p className="text-muted mt-2">{state.title} won&apos;t be played. Ask for the new code, or start one yourself.</p>
+        <div className="mt-4 flex flex-col gap-2">
+          {state.amHost && (
+            <Link href="/host" className="btn btn-primary">
+              Create a new race
+            </Link>
+          )}
+          <Link href="/" className="btn btn-ghost">
+            Home
+          </Link>
+        </div>
+      </div>
+    </main>
+  );
+}
 
 function Spectator({ state }: { state: GameStateDTO }) {
   return (

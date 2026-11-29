@@ -406,6 +406,24 @@ export async function endRace(db: DB, gameId: string) {
 }
 
 /**
+ * Close an open race. In the lobby it's cancelled (everyone sees it was closed); mid-race it ends
+ * with the results so far (like End race, it doesn't count toward a matchup). Closed races stay
+ * in History until deleted.
+ */
+export async function closeRace(db: DB, gameId: string) {
+  await db.transaction(async (tx) => {
+    const [game] = await tx.select().from(games).where(eq(games.id, gameId)).for("update");
+    if (game.phase === "FINISHED" || game.phase === "CANCELLED") return;
+    if (game.phase === "RACING") return finish(tx, game.id);
+    const now = await dbNow(tx);
+    await tx
+      .update(games)
+      .set({ phase: "CANCELLED", finishedAt: now, version: sql`${games.version} + 1`, updatedAt: now })
+      .where(eq(games.id, game.id));
+  });
+}
+
+/**
  * Host: close the current hurdle for anyone still on it (counted as missed, with the penalty),
  * so a stuck or absent player doesn't hold everyone up.
  */

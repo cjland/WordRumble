@@ -475,3 +475,28 @@ test("just phones: create drops a known phone straight into its lobby; share and
   await expect(me.getByRole("button", { name: "I'm ready!" })).toBeVisible();
   await expect(me.getByText("Pat")).toBeVisible();
 });
+
+test("close an open race from the dashboard; joined phones see it was closed", async ({ browser }) => {
+  const host = await phone(browser);
+  await hostSignIn(host);
+  await host.getByText("With a TV").click();
+  await host.getByRole("button", { name: /Create race/ }).click();
+  await expect(host).toHaveURL(/\/host\/[A-Z0-9]{6}$/);
+  const code = host.url().split("/").pop()!;
+  const guest = await phone(browser);
+  await guest.goto(`/join/${code}`);
+  await guest.getByLabel("Your name").fill("Guest");
+  await guest.getByRole("button", { name: "Join the race" }).click();
+  await expect(guest.getByRole("button", { name: "I'm ready!" })).toBeVisible();
+
+  await host.goto("/host");
+  await expect(host.getByText("Your open races")).toBeVisible();
+  host.once("dialog", (d) => d.accept());
+  await host.getByRole("button", { name: `Close race ${code}` }).click();
+  await expect(host.getByRole("button", { name: `Close race ${code}` })).toHaveCount(0);
+  await expect(guest.getByRole("heading", { name: "This race was closed" })).toBeVisible();
+  await shot(guest, "phone-closed");
+  const late = await phone(browser);
+  await late.goto(`/join/${code}`);
+  await expect(late.getByText("This race was closed.")).toBeVisible();
+});

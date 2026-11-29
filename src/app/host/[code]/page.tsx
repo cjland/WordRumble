@@ -123,6 +123,13 @@ export default function HostConsole() {
               <Flag size={26} /> Start the race
             </button>
             {state.host.customWords && <p className="text-muted text-sm">You typed the words for this race, so sit this one out!</p>}
+            <button
+              className="text-bad self-start text-sm underline"
+              disabled={busy}
+              onClick={() => confirm("Close this race? Anyone who joined will see it was closed.") && act({ action: "close" })}
+            >
+              ✕ Close this race
+            </button>
           </div>
         </div>
       )}
@@ -142,6 +149,16 @@ export default function HostConsole() {
           >
             End race now
           </button>
+        </div>
+      )}
+
+      {state.phase === "CANCELLED" && (
+        <div className="panel flex flex-col items-start gap-3 p-6">
+          <h2 className="font-display text-3xl font-bold">This race was closed</h2>
+          <p className="text-muted">Nobody can join or play it. It stays in History until you delete it.</p>
+          <Link href="/host" className="btn btn-primary">
+            Create a new race
+          </Link>
         </div>
       )}
 

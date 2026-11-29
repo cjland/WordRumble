@@ -2,13 +2,14 @@ import { z } from "zod";
 import { ApiError } from "@/lib/errors";
 import { requireController } from "@/server/context";
 import { demoToolsEnabled } from "@/lib/env";
-import { addDemoBots, createRematch, endHurdle, endRace, pauseRace, proceedNow, resumeRace, findGame, removePlayer, startRace } from "@/server/engine";
+import { addDemoBots, closeRace, createRematch, endHurdle, endRace, pauseRace, proceedNow, resumeRace, findGame, removePlayer, startRace } from "@/server/engine";
 import { json, normalizeCode, readJson, route } from "@/server/http";
 
 type Ctx = { params: Promise<{ code: string }> };
 const body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("start"), allowUnready: z.boolean().default(false) }),
   z.object({ action: z.literal("end") }),
+  z.object({ action: z.literal("close") }),
   z.object({ action: z.literal("endHurdle") }),
   z.object({ action: z.literal("pause") }),
   z.object({ action: z.literal("resume") }),
@@ -25,6 +26,9 @@ export const POST = route<Ctx>(async (req, ctx, db) => {
   switch (input.action) {
     case "start":
       await startRace(db, game.id, { allowUnready: input.allowUnready });
+      return json({ ok: true });
+    case "close":
+      await closeRace(db, game.id);
       return json({ ok: true });
     case "end":
       await endRace(db, game.id);

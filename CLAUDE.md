@@ -13,6 +13,7 @@ A family word-race game. Everyone scans a QR code on their phone, enters a name,
 - No running timers on any screen. Times appear only in results.
 - Pause: the host can pause a running hurdle (boards lock, guesses refused). Continuing runs a ready check; the paused time is excluded by moving the open hurdles' start forward.
 - A racer can tap "Give up" (top right of the board, with a confirm): the hurdle counts as missed (word shown, penalty), same as using every row.
+- Close race (host or captain): in the lobby the race is CANCELLED (joined phones show "This race was closed", join refused); mid-race it ends with results so far (no matchup credit). Buttons: Your open races (✕ Close), host console lobby, phone lobby host panel. Closed races stay in History until deleted.
 - Host can press "End this hurdle": anyone still on it gets it as missed and everyone moves on (ends the race on the final hurdle).
 - Scoring (host picks, default **tries**; the missed-hurdle penalty field is hidden for tries since a miss already costs rows + 1 tries): **time** = total time incl. penalties (tries break ties); **tries** = fewest total tries (time breaks ties); **triesTime** = total time + N seconds per try (host picks N, default 10).
 - Unfinished players (host ends early) rank below finishers, by hurdles completed then score.

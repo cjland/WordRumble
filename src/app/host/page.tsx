@@ -316,11 +316,18 @@ function CreateRace() {
 /** Races still in their lobby or running: jump back to the host screen or play. */
 function OpenRaces() {
   const [games, setGames] = useState<GameRow[]>([]);
-  useEffect(() => {
+  const load = useCallback(() => {
     api<{ games: GameRow[] }>("/api/games")
-      .then((r) => setGames(r.games.filter((g) => g.phase === "LOBBY" || g.phase === "RACING").slice(0, 5)))
+      .then((r) => setGames(r.games.filter((g) => g.phase === "LOBBY" || g.phase === "RACING").slice(0, 8)))
       .catch(() => {});
   }, []);
+  useEffect(load, [load]);
+  const close = async (g: GameRow) => {
+    const what = g.phase === "RACING" ? "End this race now? Results so far are kept." : "Close this race? Anyone who joined will see it was closed.";
+    if (!confirm(what)) return;
+    await api(`/api/games/${g.code}/action`, { method: "POST", body: { action: "close" } }).catch(() => {});
+    load();
+  };
   if (!games.length) return null;
   return (
     <section className="panel rounded-3xl p-5" aria-label="Your open races">
@@ -340,6 +347,9 @@ function OpenRaces() {
             <Link href={`/join/${g.code}`} className="btn btn-go min-h-10 px-3 py-1 text-sm">
               📱 Play
             </Link>
+            <button type="button" className="btn btn-danger min-h-10 px-3 py-1 text-sm" onClick={() => close(g)} aria-label={`Close race ${g.code}`}>
+              ✕ Close
+            </button>
           </li>
         ))}
       </ul>
@@ -376,12 +386,12 @@ function History() {
           {games.map((g) => (
             <li key={g.code} className="flex items-center gap-3 rounded-xl bg-white/5 px-3 py-2.5">
               <span className="text-xl" aria-hidden>
-                {g.phase === "FINISHED" ? "🏆" : g.phase === "RACING" ? "🏃" : "⏳"}
+                {g.phase === "FINISHED" ? "🏆" : g.phase === "RACING" ? "🏃" : g.phase === "CANCELLED" ? "🚪" : "⏳"}
               </span>
               <Link href={`/host/${g.code}`} className="min-w-0 flex-1">
                 <span className="font-mono font-bold">{g.code}</span> · <span className="font-semibold">{g.title}</span>
                 <span className="text-muted block text-sm">
-                  {g.phase === "FINISHED" ? "finished" : g.phase === "RACING" ? "racing now" : "in the lobby"} · {g.players}{" "}
+                  {g.phase === "FINISHED" ? "finished" : g.phase === "RACING" ? "racing now" : g.phase === "CANCELLED" ? "closed" : "in the lobby"} · {g.players}{" "}
                   {g.players === 1 ? "player" : "players"} · {new Date(g.createdAt).toLocaleString()}
                 </span>
               </Link>
