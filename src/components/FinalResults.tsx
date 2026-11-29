@@ -44,11 +44,13 @@ export function FinalResults({ state, meId, big = false, wide = false }: { state
         </div>
       )}
 
-      <div className={`w-full items-end justify-center gap-3 ${nobody ? "hidden" : "flex"}`}>
-        {podium.map((r, i) =>
-          r ? <PodiumCard key={r.id} r={r} state={state} big={big} tall={i === 1} isMe={r.id === meId} /> : <div key={i} className="flex-1" />,
-        )}
-      </div>
+      {!nobody && (
+        <div className="flex w-full items-end justify-center gap-3">
+          {podium.map((r, i) =>
+            r ? <PodiumCard key={r.id} r={r} state={state} big={big} tall={i === 1} isMe={r.id === meId} /> : <div key={i} className="flex-1" />,
+          )}
+        </div>
+      )}
 
       <div className={`w-full overflow-hidden rounded-2xl border border-white/10 bg-[#141c3b] ${big ? "p-2" : "p-1"}`}>
         <table className={`w-full table-fixed border-separate border-spacing-y-1.5 ${big ? "text-2xl" : "text-[11px] sm:text-sm"}`}>

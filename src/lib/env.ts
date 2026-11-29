@@ -16,6 +16,10 @@ const serverEnvSchema = z.object({
   SESSION_SECRET: z.string({ error: "is missing" }).min(32, "must be at least 32 characters"),
   NEXT_PUBLIC_APP_URL: optionalString,
   CRON_SECRET: optionalString,
+  /** Optional: email the host each new race's code and link (https://resend.com). */
+  RESEND_API_KEY: optionalString,
+  HOST_EMAIL: optionalString,
+  EMAIL_FROM: optionalString,
   ENABLE_DEMO_TOOLS: optionalString,
   DATABASE_DRIVER: z.enum(["auto", "neon", "pg"]).optional().default("auto"),
   NODE_ENV: z.string().optional().default("development"),
@@ -53,4 +57,9 @@ export function demoToolsEnabled(): boolean {
   if (e.ENABLE_DEMO_TOOLS === "true") return true;
   if (e.ENABLE_DEMO_TOOLS === "false") return false;
   return e.NODE_ENV !== "production";
+}
+
+export function emailEnabled(): boolean {
+  const e = env();
+  return Boolean(e.RESEND_API_KEY && e.HOST_EMAIL);
 }

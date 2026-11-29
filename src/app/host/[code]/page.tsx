@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { FinalResults } from "@/components/FinalResults";
+import { SharePanel } from "@/components/SharePanel";
 import { Standings } from "@/components/Standings";
 import { Flag, Logo, Piece, QR, RaceBoard, hurdleName, stillGoing } from "@/components/ui";
 import { useGameState, useServerNow } from "@/hooks/useGameState";
@@ -83,7 +84,11 @@ export default function HostConsole() {
           <div className="panel flex flex-col items-center gap-3 p-5">
             <QR url={joinUrl} size={200} />
             <div className="font-mono text-3xl font-bold tracking-widest">{state.code}</div>
-            <div className="text-muted text-sm">{prettyUrl(joinUrl)}</div>
+            <div className="text-muted text-sm break-all">{prettyUrl(joinUrl)}</div>
+            <SharePanel code={state.code} url={joinUrl} title={state.title} compact />
+            <Link href={`/join/${state.code}`} className="text-muted text-sm underline">
+              📱 Play on this device
+            </Link>
           </div>
           <div className="panel flex flex-col gap-4 p-5">
             <div className="flex items-center justify-between">

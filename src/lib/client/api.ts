@@ -43,9 +43,20 @@ export async function api<T>(
   return data as T;
 }
 
+/**
+ * The link the QR code and share buttons use. It's the address this page is open on, so it always
+ * works for anyone who can open this site (a stale or preview NEXT_PUBLIC_APP_URL can't break it).
+ * NEXT_PUBLIC_APP_URL is only used when this page is on localhost (testing on a LAN address).
+ */
 export function joinUrlFor(code: string): string {
-  const base = (process.env.NEXT_PUBLIC_APP_URL || (typeof window !== "undefined" ? window.location.origin : "")).replace(/\/$/, "");
-  return `${base}/join/${code}`;
+  return `${siteBase()}/join/${code}`;
+}
+
+export function siteBase(): string {
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
+  const configured = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
+  return (local && configured ? configured : origin || configured).replace(/\/$/, "");
 }
 
 export function prettyUrl(url: string): string {

@@ -7,6 +7,7 @@ import { Board } from "@/components/Board";
 import { FinalResults } from "@/components/FinalResults";
 import { HowToPlay } from "@/components/HowToPlay";
 import { MatchupCard } from "@/components/Matchup";
+import { SharePanel } from "@/components/SharePanel";
 import { Standings } from "@/components/Standings";
 import { Countdown, Flag, HurdleTrack, Logo, MiniGrid, Piece, QR, hurdleName, stillGoing, useConfetti } from "@/components/ui";
 import { useGameState, useServerNow } from "@/hooks/useGameState";
@@ -329,6 +330,9 @@ function HostBar({ state, now, onChange }: { state: GameStateDTO; now: number; o
         </button>
       )}
       <WatchBotsLink state={state} className="btn btn-ghost min-h-9 px-3 py-1 text-sm" short />
+      <a href={`/host/${state.code}`} className="btn btn-ghost min-h-9 px-3 py-1 text-sm">
+        🖥 Host screen
+      </a>
       <button
         className="btn btn-danger min-h-9 px-3 py-1 text-sm"
         disabled={busy}
@@ -376,7 +380,11 @@ function Lobby({ state, me, onChange, readOnly, host }: { state: GameStateDTO; m
           <p className="font-display text-xl">Scan to join</p>
           <QR url={joinUrl} size={180} />
           <div className="font-mono text-3xl font-bold tracking-widest">{state.code}</div>
-          <div className="text-muted text-xs">{prettyUrl(joinUrl)}</div>
+          <div className="text-muted text-xs break-all">{prettyUrl(joinUrl)}</div>
+          <SharePanel code={state.code} url={joinUrl} title={state.title} compact />
+          <Link href={`/host/${state.code}`} className="text-muted mt-1 text-sm underline">
+            Open the host screen
+          </Link>
         </div>
       )}
       <div className="mt-4 flex flex-col items-center">

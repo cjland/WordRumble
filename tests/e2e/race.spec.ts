@@ -46,6 +46,10 @@ test("host, TV and two phones race through all five hurdles", async ({ browser }
   const host = await hostCtx.newPage();
   await hostSignIn(host);
   await host.getByLabel("Race title").fill("Thanksgiving Rumble");
+  // Fewest tries is the default: the missed-hurdle penalty is hidden until a time mode is picked.
+  await expect(host.getByText("Missed hurdle penalty")).toBeHidden();
+  await host.getByText("Fastest time").click();
+  await expect(host.getByText("Missed hurdle penalty")).toBeVisible();
   await host.getByText("With a TV").click();
   await host.getByText("I'll type the 5 words").click();
   for (let i = 0; i < 5; i++) await host.getByLabel(`Word ${i + 1}`, { exact: true }).fill(WORDS[i]);
@@ -242,6 +246,7 @@ test("just phones: host plays on their phone, pauses and continues; BLANK key pl
   await hostSignIn(hostPhone);
   await hostPhone.getByText("Just phones").click();
   await hostPhone.getByText("Fewest tries").click();
+  await hostPhone.getByText("Skip a square or tap one to place letters").click(); // BLANK key on
   await hostPhone.getByRole("button", { name: /Create race/ }).click();
   await expect(hostPhone).toHaveURL(/\/join\/[A-Z0-9]{6}$/);
   const code = hostPhone.url().split("/").pop()!;
@@ -442,4 +447,31 @@ test("matchups: rematch by either player, stats build up, continue later", async
   const stranger = await phone(browser);
   await stranger.goto(matchupUrl);
   await expect(stranger.getByText(/only for the people in it/)).toBeVisible();
+});
+
+test("just phones: create drops a known phone straight into its lobby; share and host-screen links", async ({ browser }) => {
+  const me = await phone(browser);
+  await hostSignIn(me);
+  await me.getByRole("button", { name: /Create race/ }).click();
+  // First time on this phone: asked for a name once.
+  await expect(me).toHaveURL(/\/join\/[A-Z0-9]{6}$/);
+  await me.getByLabel("Your name").fill("Pat");
+  await me.getByRole("button", { name: "Join the race" }).click();
+  await expect(me.getByText("Scan to join")).toBeVisible();
+  // The QR/share link is this site's own address.
+  const origin = new URL(me.url()).origin;
+  const code = me.url().split("/").pop()!;
+  await expect(me.getByText(`${origin.replace(/^https?:\/\//, "")}/join/${code}`)).toBeVisible();
+  const mail = await me.getByRole("link", { name: /Email it/ }).getAttribute("href");
+  expect(decodeURIComponent(mail!)).toContain(`${origin}/join/${code}`);
+  await expect(me.getByRole("link", { name: "Open the host screen" })).toHaveAttribute("href", `/host/${code}`);
+  await shot(me, "phone-host-lobby-share");
+
+  // Next race from the dashboard: straight into the lobby, no join form.
+  await me.goto("/host");
+  await expect(me.getByText("Your open races")).toBeVisible();
+  await me.getByRole("button", { name: /Create race/ }).click();
+  await expect(me).toHaveURL(new RegExp(`/play/(?!${code})[A-Z0-9]{6}$`));
+  await expect(me.getByRole("button", { name: "I'm ready!" })).toBeVisible();
+  await expect(me.getByText("Pat")).toBeVisible();
 });

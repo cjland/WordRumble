@@ -45,6 +45,7 @@ export default function HostPage() {
         <Login onDone={() => setHost(true)} />
       ) : tab === "races" ? (
         <>
+          <OpenRaces />
           <CreateRace />
           <MyMatchups title="Continue a matchup" />
         </>
@@ -170,9 +171,9 @@ function CreateRace() {
   const [penalty, setPenalty] = useState(60);
   const [wordMode, setWordMode] = useState<"same" | "different" | "custom">("same");
   const custom = wordMode === "custom";
-  const [blankKey, setBlankKey] = useState(true);
+  const [blankKey, setBlankKey] = useState(false);
   const [words, setWords] = useState(["", "", "", "", ""]);
-  const [scoring, setScoring] = useState<Scoring>("time");
+  const [scoring, setScoring] = useState<Scoring>("tries");
   const [secondsPerTry, setSecondsPerTry] = useState(10);
   const [phonesOnly, setPhonesOnly] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -183,7 +184,7 @@ function CreateRace() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api<{ code: string }>("/api/games", {
+      const r = await api<{ code: string; emailed: boolean }>("/api/games", {
         method: "POST",
         body: {
           title,
@@ -195,8 +196,19 @@ function CreateRace() {
           sameWords: wordMode !== "different",
         },
       });
-      // Just phones: the host plays on this phone and runs the game from it.
-      router.push(phonesOnly && !custom ? `/join/${r.code}` : `/host/${r.code}`);
+      if (!phonesOnly || custom) {
+        router.push(`/host/${r.code}`);
+        return;
+      }
+      // Just phones: the host plays on this phone. If this phone already knows its player, join
+      // straight away and go to the lobby; otherwise ask for a name once.
+      const me = await api<{ me: { name: string; piece: string } | null }>("/api/me/matchups").catch(() => ({ me: null }));
+      if (me.me) {
+        await api(`/api/games/${r.code}/join`, { method: "POST", body: { name: me.me.name, piece: me.me.piece } });
+        router.push(`/play/${r.code}`);
+      } else {
+        router.push(`/join/${r.code}`);
+      }
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Couldn't create the race.");
       setBusy(false);
@@ -213,12 +225,13 @@ function CreateRace() {
         <p className="text-muted">Set up a Word Rumble challenge for your family and friends.</p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-[1.4fr_1fr]">
+      <div className={`grid gap-4 ${scoring === "tries" ? "" : "sm:grid-cols-[1.4fr_1fr]"}`}>
         <label className="flex flex-col gap-1.5">
           <span className="font-semibold">Race title</span>
           <input className="input" value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} />
         </label>
-        <label className="flex flex-col gap-1.5">
+        {/* A miss already costs tries (all rows + 1), so the time penalty only matters when time counts. */}
+        <label className={`flex-col gap-1.5 ${scoring === "tries" ? "hidden" : "flex"}`}>
           <span className="font-semibold" title="Added to your time when you run out of tries on a hurdle">
             Missed hurdle penalty ⓘ
           </span>
@@ -297,6 +310,40 @@ function CreateRace() {
         <Flag size={24} /> Create race
       </button>
     </form>
+  );
+}
+
+/** Races still in their lobby or running: jump back to the host screen or play. */
+function OpenRaces() {
+  const [games, setGames] = useState<GameRow[]>([]);
+  useEffect(() => {
+    api<{ games: GameRow[] }>("/api/games")
+      .then((r) => setGames(r.games.filter((g) => g.phase === "LOBBY" || g.phase === "RACING").slice(0, 5)))
+      .catch(() => {});
+  }, []);
+  if (!games.length) return null;
+  return (
+    <section className="panel rounded-3xl p-5" aria-label="Your open races">
+      <h2 className="font-display mb-2 text-2xl font-bold">🏃 Your open races</h2>
+      <ul className="flex flex-col gap-2">
+        {games.map((g) => (
+          <li key={g.code} className="flex flex-wrap items-center gap-2 rounded-xl bg-white/5 px-3 py-2">
+            <span className="min-w-0 flex-1">
+              <span className="font-mono font-bold">{g.code}</span> · <span className="font-semibold">{g.title}</span>
+              <span className="text-muted block text-sm">
+                {g.phase === "RACING" ? "racing now" : "in the lobby"} · {g.players} {g.players === 1 ? "player" : "players"}
+              </span>
+            </span>
+            <Link href={`/host/${g.code}`} className="btn btn-ghost min-h-10 px-3 py-1 text-sm">
+              🖥 Host screen
+            </Link>
+            <Link href={`/join/${g.code}`} className="btn btn-go min-h-10 px-3 py-1 text-sm">
+              📱 Play
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

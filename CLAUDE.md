@@ -6,7 +6,7 @@ A family word-race game. Everyone scans a QR code on their phone, enters a name,
 - 5 hurdles of secret five-letter words. Host picks: **same words** for everyone (random, default), **different words** (each racer gets their own five, stored in players.words at race start), or **typed** by the host (same for everyone; not combinable with different words).
 - Each hurdle is a 6-row grid. Green = right letter, right spot; yellow = in the word, wrong spot; gray = not in the word (standard duplicate-letter handling).
 - Hurdles 2–4: the previous hurdle's answer is filled in as row 1 (already scored). Final hurdle (5): all four earlier answers fill rows 1–4, leaving 2 rows.
-- Only typed guesses count as tries. Guesses must be full, valid words. Optional BLANK key (host setting, default on): BLANK, tapping a square, arrows and space only position letters while typing. Off = letters type in order.
+- Only typed guesses count as tries. Guesses must be full, valid words. Optional BLANK key (host setting, default off): BLANK, tapping a square, arrows and space only position letters while typing. Off = letters type in order.
 - Missed hurdle (all rows used): the word is revealed, it counts as missed, tries = rows available + 1, and a time penalty is added (default +60 s, host 0–180). The player moves on with everyone.
 - Synchronized rounds: everyone starts each hurdle at the same server time. When every racer has solved or missed it, the game runs a ready check: each racer taps Ready; when all have (or the host presses Start now), the next hurdle opens after a 3-second countdown.
 - End of each hurdle: each player sees their place on that hurdle, tries and time, plus the "Who's Winning?" standings.
@@ -14,9 +14,9 @@ A family word-race game. Everyone scans a QR code on their phone, enters a name,
 - Pause: the host can pause a running hurdle (boards lock, guesses refused). Continuing runs a ready check; the paused time is excluded by moving the open hurdles' start forward.
 - A racer can tap "Give up" (top right of the board, with a confirm): the hurdle counts as missed (word shown, penalty), same as using every row.
 - Host can press "End this hurdle": anyone still on it gets it as missed and everyone moves on (ends the race on the final hurdle).
-- Scoring (host picks): **time** = total time incl. penalties (tries break ties); **tries** = fewest total tries (time breaks ties); **triesTime** = total time + N seconds per try (host picks N, default 10).
+- Scoring (host picks, default **tries**; the missed-hurdle penalty field is hidden for tries since a miss already costs rows + 1 tries): **time** = total time incl. penalties (tries break ties); **tries** = fewest total tries (time breaks ties); **triesTime** = total time + N seconds per try (host picks N, default 10).
 - Unfinished players (host ends early) rank below finishers, by hurdles completed then score.
-- Play with or without a TV: "Just phones" (default) sends the host to join on their own phone, with host controls on the phone (QR in the lobby, Start, Pause/Continue, Start now, End hurdle, End race, rematch). "With a TV" uses the host console + TV display.
+- Play with or without a TV: "Just phones" (default) puts the host straight into the race lobby on their own phone (auto-joined from the phone's profile; asks a name only the first time), with Share / Email it / Copy link and a link back to the host screen; with host controls on the phone (QR in the lobby, Start, Pause/Continue, Start now, End hurdle, End race, rematch). "With a TV" uses the host console + TV display.
 
 ## Matchups (same people, over and over)
 - Each phone remembers its player (profiles table, `hd_profile` cookie, ~400 days): name + racer prefill on join.
@@ -27,9 +27,13 @@ A family word-race game. Everyone scans a QR code on their phone, enters a name,
 - Home page lists "Your matchups" (Stats, Continue); host dashboard has a Matchups tab (all) and "Continue a matchup" under Create.
 - Draw = shared first place.
 
+## Sharing and email
+- QR and share links use the page's own origin (NEXT_PUBLIC_APP_URL only when on localhost), so they always point at an address that works.
+- Optional: with RESEND_API_KEY + HOST_EMAIL set, creating a race emails the host the code, join link and host-screen link (src/server/email.ts; never blocks).
+
 ## Screens
 - `/` landing: join by code, link to hosting.
-- `/host` password login (HOST_PASSWORD, 30-day session), tabs Races / History / Sign out. Create a New Race: title, penalty, how you're playing (just phones / with a TV), winner decided by (time / tries / tries + time with seconds per try), word list (random / typed). History: recent races, delete, delete expired.
+- `/host` password login (HOST_PASSWORD, 30-day session), tabs Races / History / Sign out. Create a New Race (defaults: Just phones, Fewest tries, Same words, BLANK off): title, penalty (time modes only), how you're playing (just phones / with a TV), winner decided by (time / tries / tries + time with seconds per try), words (same / different / typed), BLANK key. History: recent races, delete, delete expired.
 - `/host/[code]` lobby with QR + code, roster with ready state, remove players, demo bots (dev / ENABLE_DEMO_TOOLS), Start race, Open TV display, live race table, End race, final results incl. the five words.
 - `/display/[code]?key=…` TV: Scan to join + roster, countdown, live race board ("Hurdle N of 5", who everyone is waiting on, countdown to the next hurdle; per player: piece, name, 5 hurdle markers with attempts/time, colour pattern of the current hurdle with no letters, running clock), final podium + full table + the words, confetti.
 - `/join/[code]` name + game piece, rejoin by cookie.

@@ -21,8 +21,8 @@ Most of the time it's **just phones**: the host plays on their own phone and run
 | Watch demo players | `/host/ABC123/bots` | See each demo bot's phone, live |
 | Join / Play | `/join/ABC123`, `/play/ABC123` | Players' phones (the QR code goes here) |
 
-1. On `/host`, sign in (it remembers this phone for 30 days) and **Create a New Race**: title, the missed-hurdle penalty, **Just phones** or **With a TV**, how the **winner is decided** (fastest time, fewest tries, or tries + time with seconds per try), the **words** (same for everyone, different for each player, or typed by you), and whether the **BLANK key** is on.
-2. **Just phones:** you're taken to the join screen on your phone. Your lobby shows the QR code and code for the others, and a **Start the race** button. **With a TV:** use the host console and press **Open TV display**.
+1. On `/host`, sign in (it remembers this phone for 30 days) and **Create a New Race** (defaults: Just phones, Fewest tries, Same words, BLANK key off): title, the missed-hurdle penalty (only shown for time-based scoring), **Just phones** or **With a TV**, how the **winner is decided** (fastest time, fewest tries, or tries + time with seconds per try), the **words** (same for everyone, different for each player, or typed by you), and whether the **BLANK key** is on.
+2. **Just phones:** you go straight into your race's lobby on your phone (the first time, it asks your name once). The lobby has **📤 Share**, **✉️ Email it** and **📋 Copy link** for sending the race to others, and **Open the host screen** to come back to the host controls. The Races tab lists **Your open races**. Your lobby shows the QR code and code for the others, and a **Start the race** button. **With a TV:** use the host console and press **Open TV display**.
 3. Everyone scans, picks a name and a racer, and taps **I'm ready!** Then start the race: everyone sees 5-4-3-2-1.
 4. Each hurdle is a 5-letter word with 6 rows (green = right spot, yellow = wrong spot, gray = not in the word). **BLANK** skips a square, or tap a square, to place letters where you want; you can only submit a full real word. No clocks are shown while you play.
 5. **Everyone starts each hurdle together.** When everyone has solved or missed it, each phone shows your **place on that hurdle, tries and time**, and the **Who's Winning?** standings. Everyone taps **Ready**; the next hurdle starts 3 seconds after the last person does (or when the host taps **Start now**). Its first row is the word you just solved; the final hurdle starts with all four words and 2 tries left.
@@ -64,6 +64,8 @@ Create an empty repository (e.g. `WordRumble`) and push this project to it.
    | `SESSION_SECRET` | 32+ random characters (`openssl rand -hex 32`) |
    | `NEXT_PUBLIC_APP_URL` | your production URL, e.g. `https://wordrumble.vercel.app` (no trailing slash) |
    | `ENABLE_DEMO_TOOLS` | optional, `true` |
+   | `RESEND_API_KEY`, `HOST_EMAIL` | optional: email yourself each new race's code and links (free account at resend.com; without your own domain it only delivers to the address you signed up with) |
+   | `EMAIL_FROM` | optional sender, e.g. `Word Rumble <games@yourdomain.com>` (needs a verified domain in Resend) |
 
 3. Deploy. If the final address differs from `NEXT_PUBLIC_APP_URL`, fix it and redeploy (it's used in the QR code).
 4. Open `https://<your-domain>/api/health`. It should say `{"ok":true,"database":true}`, or name the setting that's wrong.
